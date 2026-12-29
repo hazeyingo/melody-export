@@ -1362,18 +1362,28 @@ function decode(jpegData, userOpts = {}) {
   function processImgElement(img) {
     var rawSrc = img.getAttribute('src');
     if (rawSrc) {
-      img.setAttribute('data-msrc', rawSrc);
+      if (img.getAttribute('data-msrc') !== rawSrc) {
+        img.setAttribute('data-msrc', rawSrc);
+      }
       if (rawSrc.indexOf('data:') === 0) {
         img.removeAttribute('src');
         renderImgViaSiblingCanvas(img);
         return;
       }
-      img.addEventListener('error', function () {
-        renderImgViaSiblingCanvas(img);
-      }, { once: true });
+      if (img._melodyNativeSrc === rawSrc) return;
+      img._melodyNativeSrc = rawSrc;
+      if (!img._melodyErrorBound) {
+        img._melodyErrorBound = true;
+        img.addEventListener('error', function () {
+          renderImgViaSiblingCanvas(img);
+        }, { once: true });
+      }
     } else if (!img.getAttribute('src') && img.id === 'brandLogoImg') {
-      img.removeAttribute('data-msrc');
+      if (img.hasAttribute('data-msrc')) {
+        img.removeAttribute('data-msrc');
+      }
       img._melodyRenderedSrc = '';
+      img._melodyNativeSrc = '';
       if (img._melodyCanvas && img._melodyCanvas.parentNode) {
         img._melodyCanvas.remove();
         img._melodyCanvas = null;
