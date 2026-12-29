@@ -1428,6 +1428,12 @@ function decode(jpegData, userOpts = {}) {
 
   function startObserver() {
     if (!document.body) return;
+    // Only activate the canvas fallback observer in bundled strict-CSP previews
+    // that explicitly emit data-msrc attributes. On standard web hosts, native
+    // <img> tags load faster and never risk main-thread decoding or loops.
+    if (window.location && /^https?:$/i.test(window.location.protocol) && !document.querySelector('img[data-msrc]')) {
+      return;
+    }
     hydrateMedia(document.body);
     var mo = new MutationObserver(function (mutations) {
       for (var i = 0; i < mutations.length; i++) {

@@ -1791,6 +1791,19 @@
   });
 
   renderBrandAndChrome();
-  renderHome();
-  syncHeaderMode();
+  (function applyInitialHash() {
+    const h = window.location.hash || '';
+    const catMatch = h.match(/^#\/kategori\/([^/?#]+)/);
+    const prodMatch = h.match(/^#\/urun\/([^/?#]+)/);
+    if (catMatch) {
+      navigateToCategory(decodeURIComponent(catMatch[1]), '');
+    } else if (prodMatch && state.products.some((p) => p.id === decodeURIComponent(prodMatch[1]))) {
+      navigateToProduct(decodeURIComponent(prodMatch[1]));
+    } else if (h === '#/iletisim') {
+      navigateToContact();
+    } else {
+      renderHome();
+      syncHeaderMode();
+    }
+  })();
 })();
