@@ -523,6 +523,36 @@
     });
   }
 
+  function ensureProductImages(p) {
+    if (!p) return [];
+    const list = [];
+    if (Array.isArray(p.images)) {
+      p.images.forEach((u) => {
+        if (typeof u === 'string' && u.trim() && !list.includes(u)) list.push(u);
+      });
+    }
+    if (typeof p.image === 'string' && p.image.trim() && !list.includes(p.image)) {
+      list.unshift(p.image);
+    }
+    p.images = list;
+    if (list.length) p.image = list[0];
+    return list;
+  }
+
+  function getProductImages(p, selCol) {
+    const base = ensureProductImages(p).slice();
+    if (selCol && typeof selCol.image === 'string' && selCol.image.trim()) {
+      const idx = base.indexOf(selCol.image);
+      if (idx > 0) {
+        base.splice(idx, 1);
+        base.unshift(selCol.image);
+      } else if (idx === -1) {
+        base.unshift(selCol.image);
+      }
+    }
+    return base.length ? base : (p && p.image ? [p.image] : []);
+  }
+
   function saveAll() {
     safeSet(STORAGE_KEY, { config: state.config, categories: state.categories, products: state.products });
     safeSet('me_t_lang_v8', state.lang);
@@ -925,13 +955,15 @@
       const firstColObj = (p.colors && p.colors[0]) ? p.colors[0] : null;
       const col0 = firstColObj ? loc(firstColObj) : '';
       const waHref = getProductWaUrl(p, firstColObj);
+      const imgs = ensureProductImages(p);
       return `
         <article class="t-card" data-open-product="${esc(p.id)}">
           <div class="t-card__media">
-            <img src="${p.image}" alt="${esc(loc(p.title))}" />
+            <img src="${imgs[0] || p.image}" alt="${esc(loc(p.title))}" />
+            ${imgs.length > 1 ? `<span class="t-card__count">${imgs.length}</span>` : ''}
             <label class="onpage-photo-badge onpage-photo-badge--sm" data-editor-only data-stop-route>
-              📷 Resim Yükle
-              <input type="file" accept="image/*" data-direct-prod-img="${esc(p.id)}" />
+              📷 Resim Ekle
+              <input type="file" accept="image/*" multiple data-direct-prod-img="${esc(p.id)}" />
             </label>
           </div>
           <div class="t-card__info">
@@ -992,19 +1024,48 @@
     if (!p) { navigateToCategory('new'); return; }
     const colors = (p.colors && p.colors.length) ? p.colors : [{ key: 'default', tr: 'Standart', en: 'Standard', ru: 'Стандарт', hex: '#181818', image: p.image }];
     const selCol = colors.find((c) => c.key === state.pdpColorKey) || colors[0];
+    const galleryImgs = getProductImages(p, selCol);
+    const hasMulti = galleryImgs.length > 1;
     const isFav = state.favorites.includes(p.id);
     const prodWaUrl = getProductWaUrl(p, selCol);
 
     document.getElementById('pdpTopSku').textContent = p.sku;
     document.getElementById('pdpLayout').innerHTML = `
       <div class="pdp-gallery">
-        <div class="pdp-gallery__frame" id="pdpZoomFrame">
-          <img src="${selCol.image || p.image}" alt="${esc(loc(p.title))}" />
+        <div class="pdp-carousel-wrap">
+          <div class="pdp-carousel" id="pdpCarousel" aria-label="${esc(loc(p.title))}">
+            ${galleryImgs.map((src, idx) => `
+              <div class="pdp-gallery__frame pdp-carousel__slide" data-slide-idx="${idx}">
+                <img src="${src}" alt="${esc(loc(p.title))} ${idx + 1}" />
+              </div>
+            `).join('')}
+          </div>
+          ${hasMulti ? `
+            <button type="button" class="pdp-carousel__arrow pdp-carousel__arrow--prev" id="pdpPrevBtn" aria-label="Önceki">‹</button>
+            <button type="button" class="pdp-carousel__arrow pdp-carousel__arrow--next" id="pdpNextBtn" aria-label="Sonraki">›</button>
+            <div class="pdp-carousel__counter" id="pdpSlideCounter">1 / ${galleryImgs.length}</div>
+            <div class="pdp-carousel__dots" id="pdpSlideDots">
+              ${galleryImgs.map((_, idx) => `<button type="button" class="pdp-carousel__dot ${idx === 0 ? 'is-active' : ''}" data-slide-go="${idx}" aria-label="${idx + 1}"></button>`).join('')}
+            </div>
+          ` : ''}
         </div>
+        ${hasMulti ? `
+          <div class="pdp-thumbs" id="pdpThumbs">
+            ${galleryImgs.map((src, idx) => `
+              <div class="pdp-thumb ${idx === 0 ? 'is-active' : ''}" data-slide-go="${idx}">
+                <img src="${src}" alt="${esc(loc(p.title))} ${idx + 1}" />
+                <div class="pdp-thumb__actions" data-editor-only>
+                  ${idx > 0 ? `<button type="button" class="pdp-thumb__act" data-pdp-img-cover="${idx}" title="Kapak yap">★</button>` : `<span class="pdp-thumb__cover">Kapak</span>`}
+                  <button type="button" class="pdp-thumb__act pdp-thumb__act--del" data-pdp-img-del="${idx}" title="Sil">✕</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
         <div class="onpage-pdp-bar" data-editor-only>
           <label class="onpage-pdp-upload">
-            📷 Fotoğraf Yükle / Değiştir
-            <input type="file" accept="image/*" id="pdpDirectImgInput" />
+            📷 Fotoğraf Ekle (Çoklu)
+            <input type="file" accept="image/*" multiple id="pdpDirectImgInput" />
           </label>
           <button type="button" class="onpage-pdp-editbtn" id="pdpDirectEditBtn">✎ Bilgileri Düzenle</button>
         </div>
@@ -1046,23 +1107,115 @@
       </div>
     `;
 
-    document.getElementById('pdpZoomFrame').addEventListener('click', (e) => e.currentTarget.classList.toggle('is-zoomed'));
+    const carousel = document.getElementById('pdpCarousel');
+    let activeSlideIdx = 0;
+    const syncSlideUI = (idx) => {
+      activeSlideIdx = Math.max(0, Math.min(galleryImgs.length - 1, idx));
+      const ctr = document.getElementById('pdpSlideCounter');
+      if (ctr) ctr.textContent = `${activeSlideIdx + 1} / ${galleryImgs.length}`;
+      document.querySelectorAll('#pdpSlideDots [data-slide-go]').forEach((d) => {
+        d.classList.toggle('is-active', Number(d.dataset.slideGo) === activeSlideIdx);
+      });
+      document.querySelectorAll('#pdpThumbs .pdp-thumb').forEach((th) => {
+        th.classList.toggle('is-active', Number(th.dataset.slideGo) === activeSlideIdx);
+      });
+    };
+    const goToSlide = (idx) => {
+      const target = Math.max(0, Math.min(galleryImgs.length - 1, idx));
+      carousel.scrollTo({ left: target * carousel.clientWidth, behavior: 'smooth' });
+      syncSlideUI(target);
+    };
+    if (carousel) {
+      let scrollTimer;
+      carousel.addEventListener('scroll', () => {
+        clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          const w = carousel.clientWidth || 1;
+          syncSlideUI(Math.round(carousel.scrollLeft / w));
+        }, 40);
+      }, { passive: true });
+      carousel.querySelectorAll('.pdp-carousel__slide').forEach((slide) => {
+        slide.addEventListener('click', () => slide.classList.toggle('is-zoomed'));
+      });
+    }
+    const prevBtn = document.getElementById('pdpPrevBtn');
+    const nextBtn = document.getElementById('pdpNextBtn');
+    if (prevBtn) prevBtn.addEventListener('click', () => goToSlide(activeSlideIdx - 1));
+    if (nextBtn) nextBtn.addEventListener('click', () => goToSlide(activeSlideIdx + 1));
+    document.querySelectorAll('#pdpSlideDots [data-slide-go], #pdpThumbs [data-slide-go]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('[data-pdp-img-del]') || e.target.closest('[data-pdp-img-cover]')) return;
+        goToSlide(Number(el.dataset.slideGo));
+      });
+    });
+
+    document.querySelectorAll('[data-pdp-img-del]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const delIdx = Number(btn.dataset.pdpImgDel);
+        const list = ensureProductImages(p);
+        if (list.length <= 1) {
+          showToast('En az 1 fotoğraf kalmalı.');
+          return;
+        }
+        const removedUrl = list[delIdx];
+        list.splice(delIdx, 1);
+        p.images = list;
+        p.image = list[0];
+        if (Array.isArray(p.colors)) {
+          p.colors.forEach((cObj) => {
+            if (cObj.image === removedUrl) cObj.image = list[0];
+          });
+        }
+        saveAll();
+        renderProductPage();
+        showToast('Fotoğraf silindi.');
+      });
+    });
+
+    document.querySelectorAll('[data-pdp-img-cover]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const covIdx = Number(btn.dataset.pdpImgCover);
+        const list = ensureProductImages(p);
+        if (covIdx <= 0 || covIdx >= list.length) return;
+        const [picked] = list.splice(covIdx, 1);
+        list.unshift(picked);
+        p.images = list;
+        p.image = picked;
+        if (Array.isArray(p.colors)) {
+          p.colors.forEach((cObj) => {
+            if (cObj.key === selCol.key || p.colors.length === 1) cObj.image = picked;
+          });
+        }
+        saveAll();
+        renderProductPage();
+        showToast('Kapak fotoğrafı güncellendi.');
+      });
+    });
+
     document.querySelectorAll('[data-pdp-col]').forEach((b) => b.addEventListener('click', () => { state.pdpColorKey = b.dataset.pdpCol; renderProductPage(); }));
     const pdpImgInp = document.getElementById('pdpDirectImgInput');
     if (pdpImgInp) {
       pdpImgInp.addEventListener('change', async (e) => {
-        if (!e.target.files || !e.target.files[0]) return;
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
         try {
-          const dataUrl = await resizeImageFile(e.target.files[0], 760, 0.82);
-          p.image = dataUrl;
-          if (Array.isArray(p.colors)) {
-            p.colors.forEach((cObj) => {
-              if (cObj.key === selCol.key || p.colors.length === 1) cObj.image = dataUrl;
-            });
+          const list = ensureProductImages(p);
+          let added = 0;
+          for (const f of files) {
+            const dataUrl = await resizeImageFile(f, 760, 0.80);
+            list.push(dataUrl);
+            added++;
+          }
+          p.images = list;
+          p.image = list[0];
+          if (Array.isArray(p.colors) && p.colors.length === 1) {
+            p.colors[0].image = list[0];
           }
           saveAll();
           renderProductPage();
-          showToast('Ürün fotoğrafı yüklendi.');
+          showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
         } catch {
           showToast('Fotoğraf yüklenemedi.');
         }
@@ -1425,14 +1578,45 @@
           title: { tr: '', en: '', ru: '' }, fabric: { tr: '', en: '', ru: '' },
           colors: [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: state.products[0]?.image || hb.heroLeftImg }]
         } : state.products.find((x) => x.id === state.editingProductId);
-        let draftImg = prod.image;
+        let draftImages = isNew ? [prod.image] : ensureProductImages(clone(prod));
+        const renderDraftGallery = () => {
+          const wrap = document.getElementById('edProdGallery');
+          if (!wrap) return;
+          wrap.innerHTML = draftImages.map((src, idx) => `
+            <div class="ed-gal-item">
+              <img src="${src}" alt="Fotoğraf ${idx + 1}" />
+              <div class="ed-gal-bar">
+                ${idx === 0
+                  ? `<span class="ed-gal-cover">Kapak</span>`
+                  : `<button type="button" class="ed-gal-btn" data-ed-img-cover="${idx}" title="Kapak yap">★</button>`}
+                <button type="button" class="ed-gal-btn ed-gal-btn--del" data-ed-img-del="${idx}" title="Sil">✕</button>
+              </div>
+            </div>
+          `).join('');
+          wrap.querySelectorAll('[data-ed-img-cover]').forEach((b) => b.addEventListener('click', () => {
+            const ix = Number(b.dataset.edImgCover);
+            if (ix <= 0 || ix >= draftImages.length) return;
+            const [picked] = draftImages.splice(ix, 1);
+            draftImages.unshift(picked);
+            renderDraftGallery();
+          }));
+          wrap.querySelectorAll('[data-ed-img-del]').forEach((b) => b.addEventListener('click', () => {
+            if (draftImages.length <= 1) {
+              showToast('En az 1 fotoğraf kalmalı.');
+              return;
+            }
+            draftImages.splice(Number(b.dataset.edImgDel), 1);
+            renderDraftGallery();
+          }));
+        };
 
         body.innerHTML = `
           <button type="button" class="ed-mini" id="edProdBack" style="margin-bottom:14px;">← Ürün Listesine Dön</button>
           <form id="edProdForm">
-            <div class="ed-upload" style="margin-bottom:14px;">
-              <img src="${draftImg}" id="edProdPrev" class="ed-thumb" />
-              <label class="ed-file-btn">Ürün Fotoğrafı Yükle<input type="file" id="edProdFile" accept="image/*" /></label>
+            <div class="ed-input-row" style="margin-bottom:14px;">
+              <label>Ürün Fotoğrafları (Birden fazla seçebilirsin)</label>
+              <div class="ed-gal-grid" id="edProdGallery"></div>
+              <label class="ed-file-btn" style="display:inline-flex;margin-top:8px;">+ Fotoğraf Ekle (Çoklu)<input type="file" id="edProdFile" accept="image/*" multiple /></label>
             </div>
             <div class="ed-input-row"><label>Model Kodu (SKU)</label><input type="text" id="epSku" required value="${esc(prod.sku)}" /></div>
             <div class="ed-input-row"><label>Model Adı (TR) *</label><input type="text" id="epTitleTr" required value="${esc(prod.title.tr || '')}" /></div>
@@ -1460,11 +1644,24 @@
             <button type="submit" class="t-btn" style="margin-top:8px;">Ürünü Kaydet</button>
           </form>
         `;
+        renderDraftGallery();
         document.getElementById('edProdBack').addEventListener('click', () => { state.editingProductId = null; renderEditor(); });
         document.getElementById('edProdFile').addEventListener('change', async (e) => {
-          if (!e.target.files[0]) return;
-          draftImg = await resizeImageFile(e.target.files[0], 900, 0.82);
-          document.getElementById('edProdPrev').src = draftImg;
+          const files = Array.from(e.target.files || []);
+          if (!files.length) return;
+          try {
+            let added = 0;
+            for (const f of files) {
+              const url = await resizeImageFile(f, 760, 0.80);
+              draftImages.push(url);
+              added++;
+            }
+            renderDraftGallery();
+            showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
+          } catch {
+            showToast('Fotoğraf yüklenemedi.');
+          }
+          e.target.value = '';
         });
         document.getElementById('edProdForm').addEventListener('submit', (e) => {
           e.preventDefault();
@@ -1485,6 +1682,7 @@
             camel: { en: 'Camel', ru: 'Кэмел', hex: '#B4916E' },
             taş: { en: 'Stone', ru: 'Каменный беж', hex: '#C6BAA7' }
           };
+          const primaryImg = draftImages[0] || prod.image;
           const colors = (colNames.length ? colNames : ['Siyah']).map((n, i) => {
             const d = colorDict[n.toLowerCase()];
             return {
@@ -1493,7 +1691,7 @@
               en: d ? d.en : n,
               ru: d ? d.ru : n,
               hex: d ? d.hex : '#444444',
-              image: draftImg
+              image: primaryImg
             };
           });
           const item = {
@@ -1501,7 +1699,8 @@
             category: document.getElementById('epCat').value, isNew: document.getElementById('epIsNew').checked,
             packSize: Math.max(1, Number(document.getElementById('epPack').value) || 4),
             sizes: document.getElementById('epSizes').value.split(',').map((s) => s.trim()).filter(Boolean),
-            image: draftImg,
+            image: primaryImg,
+            images: draftImages.slice(),
             title: { tr: nameTr, en: nameEn, ru: nameRu },
             fabric: { tr: fabTr, en: fabEn, ru: fabRu },
             colors
@@ -1740,16 +1939,24 @@
     }
 
     const prodInp = e.target.closest('[data-direct-prod-img]');
-    if (prodInp && prodInp.files && prodInp.files[0]) {
+    if (prodInp && prodInp.files && prodInp.files.length) {
       try {
         const prod = state.products.find((x) => x.id === prodInp.dataset.directProdImg);
         if (!prod) return;
-        const dataUrl = await resizeImageFile(prodInp.files[0], 760, 0.82);
-        prod.image = dataUrl;
-        if (Array.isArray(prod.colors) && prod.colors[0]) prod.colors[0].image = dataUrl;
+        const files = Array.from(prodInp.files);
+        const list = ensureProductImages(prod);
+        let added = 0;
+        for (const f of files) {
+          const dataUrl = await resizeImageFile(f, 760, 0.80);
+          list.push(dataUrl);
+          added++;
+        }
+        prod.images = list;
+        prod.image = list[0];
+        if (Array.isArray(prod.colors) && prod.colors.length === 1) prod.colors[0].image = list[0];
         saveAll();
         refreshActiveView();
-        showToast('Ürün fotoğrafı güncellendi.');
+        showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
       } catch {
         showToast('Fotoğraf yüklenemedi.');
       }
