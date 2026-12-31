@@ -499,13 +499,10 @@
   }
 
   function loadInitial() {
-    const localSaved = safeGet(STORAGE_KEY, null);
-    if (IS_EDIT_SESSION && localSaved && localSaved.config && Array.isArray(localSaved.products)) {
-      return normalizeStateObj(localSaved);
-    }
     if (window.__MELODY_SAVED_STATE__) {
       return normalizeStateObj(window.__MELODY_SAVED_STATE__);
     }
+    const localSaved = safeGet(STORAGE_KEY, null);
     if (localSaved && localSaved.config && Array.isArray(localSaved.products)) {
       return normalizeStateObj(localSaved);
     }
@@ -1764,10 +1761,10 @@
           title: { tr: '', en: '', ru: '' }, fabric: { tr: '', en: '', ru: '' },
           colors: [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: state.products[0]?.image || hb.heroLeftImg }]
         } : state.products.find((x) => x.id === state.editingProductId);
-        let draftImages = isNew ? [prod.image] : ensureProductImages(clone(prod));
+        let draftImages = isNew ? [] : ensureProductImages(clone(prod));
         let draftColors = (Array.isArray(prod.colors) && prod.colors.length)
           ? clone(prod.colors)
-          : [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: draftImages[0] }];
+          : [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: draftImages[0] || prod.image }];
         const colorDict = {
           siyah: { en: 'Black', ru: 'Чёрный', hex: '#181818' },
           beyaz: { en: 'White', ru: 'Белый', hex: '#F3F1EC' },
@@ -1792,6 +1789,10 @@
         const renderDraftGallery = () => {
           const wrap = document.getElementById('edProdGallery');
           if (!wrap) return;
+          if (!draftImages.length) {
+            wrap.innerHTML = `<div style="grid-column:1/-1;padding:12px;border:1px dashed var(--border);font-size:11px;color:var(--ink-muted);text-align:center;">Henüz fotoğraf seçilmedi. Aşağıdaki "+ Fotoğraf Ekle" butonundan seçin.</div>`;
+            return;
+          }
           wrap.innerHTML = draftImages.map((src, idx) => `
             <div class="ed-gal-item">
               <img src="${src}" alt="Fotoğraf ${idx + 1}" />
@@ -1812,7 +1813,7 @@
             renderDraftGallery();
           }));
           wrap.querySelectorAll('[data-ed-img-del]').forEach((b) => b.addEventListener('click', () => {
-            if (draftImages.length <= 1) {
+            if (!isNew && draftImages.length <= 1) {
               showToast('En az 1 fotoğraf kalmalı.');
               return;
             }
@@ -1833,11 +1834,11 @@
           }
           if (lbl) lbl.style.display = '';
           wrap.innerHTML = draftColors.map((col, idx) => {
-            const cImgs = ensureColorImages(col, draftImages[0]);
+            const cImgs = ensureColorImages(col, draftImages[0] || prod.image);
             return `
               <div class="ed-col-row-wrap">
                 <div class="ed-col-row">
-                  <img src="${cImgs[0] || draftImages[0]}" alt="${esc(col.tr || '')}" class="ed-col-thumb" />
+                  <img src="${cImgs[0] || draftImages[0] || prod.image}" alt="${esc(col.tr || '')}" class="ed-col-thumb" />
                   <input type="text" class="ed-col-name" data-col-name="${idx}" value="${esc(col.tr || '')}" placeholder="Renk notu (isteğe bağlı)" />
                   <label class="ed-mini ed-col-upload" title="Bu renge fotoğraf ekle (çoklu)">
                     📷 ${cImgs.length > 1 ? `(${cImgs.length})` : ''}
@@ -1874,10 +1875,10 @@
             if (!files.length) return;
             try {
               const ix = Number(inp.dataset.colFile);
-              const colList = ensureColorImages(draftColors[ix], draftImages[0]);
+              const colList = ensureColorImages(draftColors[ix], draftImages[0] || prod.image);
               let added = 0;
               for (const f of files) {
-                const url = await resizeImageFile(f, 760, 0.80);
+                const url = await resizeImageFile(f, 760, 0.76);
                 colList.push(url);
                 added++;
               }
@@ -1892,7 +1893,7 @@
 
           wrap.querySelectorAll('[data-col-subdel]').forEach((b) => b.addEventListener('click', () => {
             const [ci, ui] = b.dataset.colSubdel.split(':').map(Number);
-            const colList = ensureColorImages(draftColors[ci], draftImages[0]);
+            const colList = ensureColorImages(draftColors[ci], draftImages[0] || prod.image);
             if (colList.length <= 1) return;
             colList.splice(ui, 1);
             draftColors[ci].images = colList;
@@ -1907,7 +1908,7 @@
             }
             draftColors.splice(Number(b.dataset.colDel), 1);
             if (draftColors.length === 1 && draftColors[0]) {
-              draftImages = ensureColorImages(draftColors[0], draftImages[0]).slice();
+              draftImages = ensureColorImages(draftColors[0], draftImages[0] || prod.image).slice();
               renderDraftGallery();
             }
             renderDraftColors();
@@ -1916,21 +1917,21 @@
 
         body.innerHTML = `
           <button type="button" class="ed-mini" id="edProdBack" style="margin-bottom:14px;">← Ürün Listesine Dön</button>
-          <form id="edProdForm">
+          <form id="edProdForm" novalidate>
             <div class="ed-input-row" style="margin-bottom:14px;">
               <label>Ürün Fotoğrafları (Birden fazla seçebilirsin)</label>
               <div class="ed-gal-grid" id="edProdGallery"></div>
               <label class="ed-file-btn" style="display:inline-flex;margin-top:8px;">+ Fotoğraf Ekle (Çoklu)<input type="file" id="edProdFile" accept="image/*" multiple /></label>
             </div>
-            <div class="ed-input-row"><label>Model Kodu (SKU)</label><input type="text" id="epSku" required value="${esc(prod.sku)}" /></div>
-            <div class="ed-input-row"><label>Model Adı (TR) *</label><input type="text" id="epTitleTr" required value="${esc(prod.title.tr || '')}" /></div>
-            <div class="ed-input-row"><label>Model Adı (EN - boşsa TR kullanılır)</label><input type="text" id="epTitleEn" value="${esc(prod.title.en || '')}" /></div>
-            <div class="ed-input-row"><label>Model Adı (RU - boşsa EN/TR kullanılır)</label><input type="text" id="epTitleRu" value="${esc(prod.title.ru || '')}" /></div>
             <div class="ed-input-row"><label>Kategori</label>
               <select id="epCat">
                 ${selectableCats.map((cat) => `<option value="${esc(cat.slug)}" ${prod.category === cat.slug ? 'selected' : ''}>${esc(cat.tr)}</option>`).join('')}
               </select>
             </div>
+            <div class="ed-input-row"><label>Model Adı (TR) *</label><input type="text" id="epTitleTr" placeholder="Ör. İpek midi elbise" value="${esc(prod.title.tr || '')}" /></div>
+            <div class="ed-input-row"><label>Model Adı (EN - boşsa TR kullanılır)</label><input type="text" id="epTitleEn" value="${esc(prod.title.en || '')}" /></div>
+            <div class="ed-input-row"><label>Model Adı (RU - boşsa EN/TR kullanılır)</label><input type="text" id="epTitleRu" value="${esc(prod.title.ru || '')}" /></div>
+            <div class="ed-input-row"><label>Model Kodu (SKU - isteğe bağlı)</label><input type="text" id="epSku" value="${esc(prod.sku)}" /></div>
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:12px;">
               <input type="checkbox" id="epIsNew" ${prod.isNew ? 'checked' : ''} />
               <span>Yeni Gelenler'de göster</span>
@@ -1957,6 +1958,7 @@
         `;
         renderDraftGallery();
         renderDraftColors();
+        renderCloudBar();
         document.getElementById('edAddColorFiles').addEventListener('change', async (e) => {
           const files = Array.from(e.target.files || []);
           if (!files.length) return;
@@ -1964,7 +1966,7 @@
             if (draftColors.length === 1) syncFirstColorFromDraft();
             let added = 0;
             for (const f of files) {
-              const url = await resizeImageFile(f, 760, 0.80);
+              const url = await resizeImageFile(f, 760, 0.76);
               draftColors.push({
                 key: `c${Date.now()}_${Math.floor(Math.random() * 10000)}`,
                 tr: '',
@@ -1996,14 +1998,14 @@
           });
           renderDraftColors();
         });
-        document.getElementById('edProdBack').addEventListener('click', () => { state.editingProductId = null; renderEditor(); });
+        document.getElementById('edProdBack').addEventListener('click', () => { state.editingProductId = null; renderEditor(); renderCloudBar(); });
         document.getElementById('edProdFile').addEventListener('change', async (e) => {
           const files = Array.from(e.target.files || []);
           if (!files.length) return;
           try {
             let added = 0;
             for (const f of files) {
-              const url = await resizeImageFile(f, 760, 0.80);
+              const url = await resizeImageFile(f, 760, 0.76);
               draftImages.push(url);
               added++;
             }
@@ -2017,13 +2019,21 @@
         });
         document.getElementById('edProdForm').addEventListener('submit', (e) => {
           e.preventDefault();
-          const nameTr = document.getElementById('epTitleTr').value.trim();
+          const titleInp = document.getElementById('epTitleTr');
+          const nameTr = titleInp.value.trim();
+          if (!nameTr) {
+            showToast('Lütfen Model Adı (TR) yazın.');
+            titleInp.focus();
+            return;
+          }
           const nameEn = document.getElementById('epTitleEn').value.trim() || nameTr;
           const nameRu = document.getElementById('epTitleRu').value.trim() || nameEn;
           const fabTr = document.getElementById('epFabricTr').value.trim() || '%100 Pamuk';
           const fabEn = document.getElementById('epFabricEn').value.trim() || fabTr;
           const fabRu = document.getElementById('epFabricRu').value.trim() || fabEn;
+          const skuVal = document.getElementById('epSku').value.trim().toUpperCase() || prod.sku;
           const primaryImg = draftImages[0] || prod.image;
+          if (!draftImages.length) draftImages = [primaryImg];
           if (draftColors.length === 1) syncFirstColorFromDraft();
           const validColors = draftColors
             .filter((col) => col && (col.image || (Array.isArray(col.images) && col.images.length) || (col.tr || '').trim().length > 0))
@@ -2042,9 +2052,10 @@
               };
             });
           const colors = validColors.length ? validColors : [{ key: 'default', tr: '', en: '', ru: '', hex: '#181818', image: primaryImg, images: draftImages.slice() }];
+          const selectedCat = document.getElementById('epCat').value;
           const item = {
-            id: prod.id, sku: document.getElementById('epSku').value.trim().toUpperCase(),
-            category: document.getElementById('epCat').value, isNew: document.getElementById('epIsNew').checked,
+            id: prod.id, sku: skuVal,
+            category: selectedCat, isNew: document.getElementById('epIsNew').checked,
             packSize: Math.max(1, Number(document.getElementById('epPack').value) || 4),
             sizes: document.getElementById('epSizes').value.split(',').map((s) => s.trim()).filter(Boolean),
             image: colors[0].image || primaryImg,
@@ -2056,7 +2067,15 @@
           if (isNew) state.products.unshift(item);
           else { const ix = state.products.findIndex((x) => x.id === prod.id); if (ix >= 0) state.products[ix] = item; }
           state.editingProductId = null;
-          saveAll(); refreshActiveView(); renderEditor(); showToast('Ürün kaydedildi.');
+          saveAll();
+          if (state.route.page === 'category' && selectedCat && state.route.cat !== 'new' && state.route.cat !== selectedCat) {
+            navigateToCategory(selectedCat, '');
+          } else {
+            refreshActiveView();
+          }
+          renderEditor();
+          renderCloudBar();
+          showToast('Ürün kaydedildi.');
         });
         return;
       }
@@ -2264,6 +2283,12 @@
   if (edBtn) edBtn.addEventListener('click', () => openEditor('home'));
   const edCloudSave = document.getElementById('edQuickSaveCloudBtn');
   if (edCloudSave) edCloudSave.addEventListener('click', () => {
+    const openProdForm = document.getElementById('edProdForm');
+    if (openProdForm && state.editingProductId) {
+      if (typeof openProdForm.requestSubmit === 'function') openProdForm.requestSubmit();
+      else openProdForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      return;
+    }
     const cloud = window.__MELODY_CLOUD__;
     if (!cloud) { showToast('Canlı bağlantı hazırlanıyor...'); return; }
     if (!cloud.isOwner()) { cloud.signIn(); return; }
@@ -2275,7 +2300,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).catch(() => {});
     showToast('Kopyalandı.');
   });
-  document.querySelectorAll('[data-ed-tab]').forEach((b) => b.addEventListener('click', () => { state.editorTab = b.dataset.edTab; state.editingProductId = null; renderEditor(); }));
+  document.querySelectorAll('[data-ed-tab]').forEach((b) => b.addEventListener('click', () => { state.editorTab = b.dataset.edTab; state.editingProductId = null; renderEditor(); renderCloudBar(); }));
 
   document.querySelectorAll('#viewToggle button').forEach((b) => b.addEventListener('click', () => {
     state.gridCols = Number(b.dataset.cols);
@@ -2474,6 +2499,8 @@
     }
   })();
 
+  let cloudStateApplied = false;
+
   function renderCloudBar(detail) {
     const bar = document.getElementById('edCloudBar');
     if (!bar) return;
@@ -2485,12 +2512,13 @@
       syncMsg: cloud ? cloud.getStatus().msg : ''
     };
     const footBtn = document.getElementById('edQuickSaveCloudBtn');
+    const isEditingForm = Boolean(state.editingProductId && document.getElementById('edProdForm'));
     if (!info.user) {
       bar.innerHTML = `
         <span class="ed-cloud-status"><span class="ed-cloud-dot"></span>Canlı kayıt için giriş yap</span>
         <button type="button" class="ed-cloud-btn" id="edCloudSignInBtn">Google ile Giriş</button>
       `;
-      if (footBtn) footBtn.textContent = 'Google ile Giriş & Canlı Kayıt';
+      if (footBtn) footBtn.textContent = isEditingForm ? 'Ürünü Kaydet' : 'Google ile Giriş & Canlı Kayıt';
       const b = document.getElementById('edCloudSignInBtn');
       if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signIn());
     } else if (!info.isOwner) {
@@ -2510,7 +2538,11 @@
         <span class="ed-cloud-status"><span class="ed-cloud-dot ${dotCls}"></span>${esc(statusTxt)}</span>
         <button type="button" class="ed-cloud-btn ed-cloud-btn--outline" id="edCloudSignOutBtn">Çıkış</button>
       `;
-      if (footBtn) footBtn.textContent = info.syncState === 'saving' ? 'Kaydediliyor...' : 'Canlıya Kaydet';
+      if (footBtn) {
+        footBtn.textContent = isEditingForm
+          ? 'Ürünü Kaydet & Canlıya Al'
+          : (info.syncState === 'saving' ? 'Kaydediliyor...' : 'Canlıya Kaydet');
+      }
       const b = document.getElementById('edCloudSignOutBtn');
       if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signOut());
     }
@@ -2527,10 +2559,19 @@
     }),
     applyRemoteState: (raw) => {
       if (!raw || !raw.config || !Array.isArray(raw.products)) return;
+      cloudStateApplied = true;
       const norm = normalizeStateObj(raw);
       state.config = norm.config;
       state.categories = norm.categories;
       state.products = norm.products;
+      const syncSnap = {
+        config: state.config,
+        categories: state.categories,
+        products: state.products,
+        updatedAt: raw.updatedAt || Date.now()
+      };
+      safeSet(STORAGE_KEY, syncSnap);
+      idbSet(STORAGE_KEY, syncSnap);
       refreshActiveView();
       if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
         if (!state.editingProductId) renderEditor();
@@ -2538,20 +2579,4 @@
     },
     toast: showToast
   };
-
-  if (IS_EDIT_SESSION) {
-    idbGet(STORAGE_KEY).then((idbSaved) => {
-      if (window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.isOwner()) return;
-      if (idbSaved && idbSaved.config && Array.isArray(idbSaved.products)) {
-        const norm = normalizeStateObj(idbSaved);
-        state.config = norm.config;
-        state.categories = norm.categories;
-        state.products = norm.products;
-        refreshActiveView();
-        if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
-          renderEditor();
-        }
-      }
-    });
-  }
 })();

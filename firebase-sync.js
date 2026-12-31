@@ -77,14 +77,23 @@ function notifyStatus() {
   }));
 }
 
+const dataUrlToMediaId = new Map(); // dataUrl -> mediaId
+let queuedPayload = null;
+let cloudLoaded = false;
+
 async function ensureMediaUploaded(url, kind) {
   if (!url || typeof url !== 'string') return '';
   if (!url.startsWith('data:image/')) return url;
   if (url.length > 940000) {
     throw new Error('Bir fotoğraf çok büyük, lütfen daha küçük bir fotoğraf seçin.');
   }
-  const id = fastHash(url);
+  const knownId = dataUrlToMediaId.get(url);
+  if (knownId && uploadedHashes.has(knownId)) {
+    return MEDIA_PREFIX + knownId;
+  }
+  const id = knownId || fastHash(url);
   mediaCache.set(id, url);
+  dataUrlToMediaId.set(url, id);
   if (uploadedHashes.has(id)) return MEDIA_PREFIX + id;
   const ref = doc(db, 'media', id);
   try {
@@ -118,6 +127,8 @@ async function resolveMediaUrl(url) {
       const dataUrl = snap.data().dataUrl || '';
       if (dataUrl) {
         mediaCache.set(id, dataUrl);
+        dataUrlToMediaId.set(dataUrl, id);
+        uploadedHashes.add(id);
         return dataUrl;
       }
     }
@@ -229,6 +240,8 @@ async function resolveMediaUrlFast(url) {
     const data = fromFsDoc(json);
     if (data && data.dataUrl) {
       mediaCache.set(id, data.dataUrl);
+      dataUrlToMediaId.set(data.dataUrl, id);
+      uploadedHashes.add(id);
       return data.dataUrl;
     }
   } catch {}
@@ -270,33 +283,36 @@ async function loadAndApplyFromConfig(cfg) {
     lastRemoteProductsMap = nextMap;
     lastRemoteProductIds = new Set(nextMap.keys());
 
-    const resolvedSections = [];
-    for (const s of (cfg.homeSections || [])) {
-      const copy = JSON.parse(JSON.stringify(s));
-      copy.img = await resolveMediaUrlFast(copy.img);
-      resolvedSections.push(copy);
-    }
+    const resolvedSections = await Promise.all(
+      (cfg.homeSections || []).map(async (s) => {
+        const copy = JSON.parse(JSON.stringify(s));
+        copy.img = await resolveMediaUrlFast(copy.img);
+        return copy;
+      })
+    );
 
-    const resolvedProducts = [];
-    for (const p of prods) {
-      const copy = JSON.parse(JSON.stringify(p));
-      copy.image = await resolveMediaUrlFast(copy.image);
-      if (Array.isArray(copy.images)) {
-        copy.images = (await Promise.all(copy.images.map(resolveMediaUrlFast))).filter(Boolean);
-      }
-      if (Array.isArray(copy.colors)) {
-        for (const c of copy.colors) {
-          c.image = await resolveMediaUrlFast(c.image);
-          if (Array.isArray(c.images)) {
-            c.images = (await Promise.all(c.images.map(resolveMediaUrlFast))).filter(Boolean);
+    const resolvedProducts = await Promise.all(
+      prods.map(async (p) => {
+        const copy = JSON.parse(JSON.stringify(p));
+        copy.image = await resolveMediaUrlFast(copy.image);
+        if (Array.isArray(copy.images)) {
+          copy.images = (await Promise.all(copy.images.map(resolveMediaUrlFast))).filter(Boolean);
+        }
+        if (Array.isArray(copy.colors)) {
+          for (const c of copy.colors) {
+            c.image = await resolveMediaUrlFast(c.image);
+            if (Array.isArray(c.images)) {
+              c.images = (await Promise.all(c.images.map(resolveMediaUrlFast))).filter(Boolean);
+            }
           }
         }
-      }
-      resolvedProducts.push(copy);
-    }
+        return copy;
+      })
+    );
 
     if (suppressNextSnapshot || isSyncing || saveTimer !== null) return;
     if (remoteTs) lastAppliedUpdatedAt = remoteTs;
+    cloudLoaded = true;
 
     if (window.__MELODY_APP_HOOKS__ && window.__MELODY_APP_HOOKS__.applyRemoteState) {
       window.__MELODY_APP_HOOKS__.applyRemoteState({
@@ -312,7 +328,8 @@ async function loadAndApplyFromConfig(cfg) {
           homeSections: resolvedSections
         },
         categories: cfg.categories || [],
-        products: resolvedProducts
+        products: resolvedProducts,
+        updatedAt: remoteTs || Date.now()
       });
     }
   } catch (err) {
@@ -331,6 +348,7 @@ function scheduleApplyRemote() {
 }
 
 async function fetchInitialPublicState() {
+  if (suppressNextSnapshot || isSyncing || saveTimer !== null) return;
   try {
     const json = await fetchJsonNoCache('/site_config/main');
     const cfg = fromFsDoc(json);
@@ -352,11 +370,27 @@ function startPublicListeners() {
   }, (err) => {
     console.warn('site_config listener error:', err);
   });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      fetchInitialPublicState();
+    }
+  });
+  window.addEventListener('pageshow', () => {
+    fetchInitialPublicState();
+  });
 }
 
 async function saveToCloudNow(payload) {
   if (!isOwnerUser(currentUser)) return false;
   if (!payload || !payload.config || !Array.isArray(payload.products)) return false;
+
+  if (isSyncing) {
+    queuedPayload = payload;
+    lastSyncState = 'saving';
+    lastSyncMsg = 'Canlıya kaydediliyor...';
+    notifyStatus();
+    return true;
+  }
 
   isSyncing = true;
   suppressNextSnapshot = true;
@@ -367,72 +401,74 @@ async function saveToCloudNow(payload) {
   try {
     const cfg = payload.config;
     const rawSections = Array.isArray(cfg.homeSections) ? cfg.homeSections : [];
-    const cloudSections = [];
-    for (const sec of rawSections) {
-      const sCopy = JSON.parse(JSON.stringify(sec));
-      sCopy.img = await ensureMediaUploaded(sCopy.img, 'home');
-      cloudSections.push(sCopy);
-    }
+    const cloudSections = await Promise.all(
+      rawSections.map(async (sec) => {
+        const sCopy = JSON.parse(JSON.stringify(sec));
+        sCopy.img = await ensureMediaUploaded(sCopy.img, 'home');
+        return sCopy;
+      })
+    );
 
     const logoSmall = (cfg.logoDataUrl && cfg.logoDataUrl.length <= 490000) ? cfg.logoDataUrl : '';
     const productOrder = payload.products.map((p) => p.id);
 
     const currentIds = new Set();
-    for (let i = 0; i < payload.products.length; i++) {
-      const p = payload.products[i];
-      currentIds.add(p.id);
-      const pImg = await ensureMediaUploaded(p.image, 'product');
-      const pImgs = [];
-      if (Array.isArray(p.images)) {
-        for (const u of p.images) {
-          const refUrl = await ensureMediaUploaded(u, 'product');
-          if (refUrl && !pImgs.includes(refUrl)) pImgs.push(refUrl);
-        }
-      }
-      if (pImg && !pImgs.includes(pImg)) pImgs.unshift(pImg);
-
-      const cloudColors = [];
-      if (Array.isArray(p.colors)) {
-        for (const col of p.colors) {
-          const cImg = await ensureMediaUploaded(col.image, 'color');
-          const cImgs = [];
-          if (Array.isArray(col.images)) {
-            for (const u of col.images) {
-              const refUrl = await ensureMediaUploaded(u, 'color');
-              if (refUrl && !cImgs.includes(refUrl)) cImgs.push(refUrl);
-            }
+    await Promise.all(
+      payload.products.map(async (p, i) => {
+        currentIds.add(p.id);
+        const pImg = await ensureMediaUploaded(p.image, 'product');
+        const pImgs = [];
+        if (Array.isArray(p.images)) {
+          for (const u of p.images) {
+            const refUrl = await ensureMediaUploaded(u, 'product');
+            if (refUrl && !pImgs.includes(refUrl)) pImgs.push(refUrl);
           }
-          if (cImg && !cImgs.includes(cImg)) cImgs.unshift(cImg);
-          cloudColors.push({
-            key: String(col.key || 'c' + cloudColors.length),
-            tr: String(col.tr || ''),
-            en: String(col.en || ''),
-            ru: String(col.ru || ''),
-            hex: String(col.hex || '#444444'),
-            image: cImgs[0] || cImg || pImg,
-            images: cImgs.length ? cImgs : (pImg ? [pImg] : [])
-          });
         }
-      }
+        if (pImg && !pImgs.includes(pImg)) pImgs.unshift(pImg);
 
-      const prodDoc = {
-        id: String(p.id),
-        sku: String(p.sku || ''),
-        category: String(p.category || 'tops'),
-        isNew: Boolean(p.isNew),
-        packSize: Math.max(1, Math.min(100, Number(p.packSize) || 4)),
-        sizes: Array.isArray(p.sizes) ? p.sizes.slice(0, 30) : [],
-        image: pImg,
-        images: pImgs.slice(0, 40),
-        title: (p.title && typeof p.title === 'object') ? p.title : { tr: String(p.title || ''), en: '', ru: '' },
-        fabric: (p.fabric && typeof p.fabric === 'object') ? p.fabric : { tr: '', en: '', ru: '' },
-        colors: cloudColors.slice(0, 30),
-        order: i,
-        updatedAt: Date.now()
-      };
-      await setDoc(doc(db, 'products', String(p.id)), prodDoc);
-      lastRemoteProductsMap.set(String(p.id), prodDoc);
-    }
+        const cloudColors = [];
+        if (Array.isArray(p.colors)) {
+          for (const col of p.colors) {
+            const cImg = await ensureMediaUploaded(col.image, 'color');
+            const cImgs = [];
+            if (Array.isArray(col.images)) {
+              for (const u of col.images) {
+                const refUrl = await ensureMediaUploaded(u, 'color');
+                if (refUrl && !cImgs.includes(refUrl)) cImgs.push(refUrl);
+              }
+            }
+            if (cImg && !cImgs.includes(cImg)) cImgs.unshift(cImg);
+            cloudColors.push({
+              key: String(col.key || 'c' + cloudColors.length),
+              tr: String(col.tr || ''),
+              en: String(col.en || ''),
+              ru: String(col.ru || ''),
+              hex: String(col.hex || '#444444'),
+              image: cImgs[0] || cImg || pImg,
+              images: cImgs.length ? cImgs : (pImg ? [pImg] : [])
+            });
+          }
+        }
+
+        const prodDoc = {
+          id: String(p.id),
+          sku: String(p.sku || ''),
+          category: String(p.category || 'tops'),
+          isNew: Boolean(p.isNew),
+          packSize: Math.max(1, Math.min(100, Number(p.packSize) || 4)),
+          sizes: Array.isArray(p.sizes) ? p.sizes.slice(0, 30) : [],
+          image: pImg,
+          images: pImgs.slice(0, 40),
+          title: (p.title && typeof p.title === 'object') ? p.title : { tr: String(p.title || ''), en: '', ru: '' },
+          fabric: (p.fabric && typeof p.fabric === 'object') ? p.fabric : { tr: '', en: '', ru: '' },
+          colors: cloudColors.slice(0, 30),
+          order: i,
+          updatedAt: Date.now()
+        };
+        await setDoc(doc(db, 'products', String(p.id)), prodDoc);
+        lastRemoteProductsMap.set(String(p.id), prodDoc);
+      })
+    );
 
     for (const oldId of Array.from(lastRemoteProductIds)) {
       if (!currentIds.has(oldId)) {
@@ -459,11 +495,12 @@ async function saveToCloudNow(payload) {
       updatedBy: currentUser.email || ADMIN_EMAIL
     });
     lastAppliedUpdatedAt = nowTs;
+    cloudLoaded = true;
 
     lastSyncState = 'saved';
     lastSyncMsg = 'Canlıya kaydedildi';
     notifyStatus();
-    if (window.__MELODY_APP_HOOKS__ && window.__MELODY_APP_HOOKS__.toast) {
+    if (!queuedPayload && window.__MELODY_APP_HOOKS__ && window.__MELODY_APP_HOOKS__.toast) {
       window.__MELODY_APP_HOOKS__.toast('🟢 Canlıya kaydedildi');
     }
     return true;
@@ -478,7 +515,13 @@ async function saveToCloudNow(payload) {
     return false;
   } finally {
     isSyncing = false;
-    setTimeout(() => { suppressNextSnapshot = false; }, 1200);
+    if (queuedPayload) {
+      const nextPayload = queuedPayload;
+      queuedPayload = null;
+      saveToCloudNow(nextPayload);
+    } else {
+      setTimeout(() => { suppressNextSnapshot = false; }, 1200);
+    }
   }
 }
 
@@ -491,7 +534,7 @@ function scheduleSave(payload) {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     saveToCloudNow(payload);
-  }, 400);
+  }, 350);
 }
 
 async function signInOwner() {
@@ -546,6 +589,8 @@ startPublicListeners();
 window.__MELODY_CLOUD__ = {
   adminEmail: ADMIN_EMAIL,
   isOwner: () => isOwnerUser(currentUser),
+  isCloudLoaded: () => cloudLoaded,
+  getLastUpdatedAt: () => lastAppliedUpdatedAt,
   getUser: () => currentUser ? { email: currentUser.email, displayName: currentUser.displayName || '' } : null,
   getStatus: () => ({ state: lastSyncState, msg: lastSyncMsg }),
   signIn: signInOwner,
