@@ -416,43 +416,98 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function safeGet(k, fb) { try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; } }
-  function safeSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  function safeSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
 
-  function loadInitial() {
-    const mergeUiTexts = (src) => ({
+  const IS_EDIT_SESSION = (() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      return p.get('duzenle') === '1' || p.get('edit') === '1';
+    } catch { return false; }
+  })();
+
+  const IDB_NAME = 'melody_export_db_v1';
+  const IDB_STORE = 'kv';
+  function openIdb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') { reject(new Error('No IndexedDB')); return; }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbGet(key) {
+    try {
+      const db = await openIdb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch { return null; }
+  }
+  async function idbSet(key, val) {
+    try {
+      const db = await openIdb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(val, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      });
+    } catch { return false; }
+  }
+  async function idbDel(key) {
+    try {
+      const db = await openIdb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch {}
+  }
+
+  function mergeUiTexts(src) {
+    return {
       tr: { ...((src && src.tr) || {}) },
       en: { ...((src && src.en) || {}) },
       ru: { ...((src && src.ru) || {}) }
-    });
-    if (window.__MELODY_SAVED_STATE__) {
-      const sc = window.__MELODY_SAVED_STATE__.config || {};
-      return {
-        config: {
-          ...clone(DEFAULT_CONFIG),
-          ...sc,
-          uiTexts: mergeUiTexts(sc.uiTexts),
-          homeBlocks: { ...clone(DEFAULT_CONFIG.homeBlocks), ...(sc.homeBlocks || {}) }
-        },
-        categories: Array.isArray(window.__MELODY_SAVED_STATE__.categories) && window.__MELODY_SAVED_STATE__.categories.length
-          ? clone(window.__MELODY_SAVED_STATE__.categories)
-          : clone(DEFAULT_CATEGORIES),
-        products: Array.isArray(window.__MELODY_SAVED_STATE__.products) ? clone(window.__MELODY_SAVED_STATE__.products) : clone(DEFAULT_PRODUCTS)
-      };
+    };
+  }
+
+  function normalizeStateObj(raw) {
+    const sc = (raw && raw.config) || {};
+    return {
+      config: {
+        ...clone(DEFAULT_CONFIG),
+        ...sc,
+        uiTexts: mergeUiTexts(sc.uiTexts),
+        homeBlocks: { ...clone(DEFAULT_CONFIG.homeBlocks), ...(sc.homeBlocks || {}) }
+      },
+      categories: Array.isArray(raw && raw.categories) && raw.categories.length
+        ? clone(raw.categories)
+        : clone(DEFAULT_CATEGORIES),
+      products: Array.isArray(raw && raw.products) ? clone(raw.products) : clone(DEFAULT_PRODUCTS)
+    };
+  }
+
+  function loadInitial() {
+    const localSaved = safeGet(STORAGE_KEY, null);
+    if (IS_EDIT_SESSION && localSaved && localSaved.config && Array.isArray(localSaved.products)) {
+      return normalizeStateObj(localSaved);
     }
-    const saved = safeGet(STORAGE_KEY, null);
-    if (saved && saved.config && Array.isArray(saved.products)) {
-      return {
-        config: {
-          ...clone(DEFAULT_CONFIG),
-          ...saved.config,
-          uiTexts: mergeUiTexts(saved.config.uiTexts),
-          homeBlocks: { ...clone(DEFAULT_CONFIG.homeBlocks), ...(saved.config.homeBlocks || {}) }
-        },
-        categories: Array.isArray(saved.categories) && saved.categories.length
-          ? saved.categories
-          : clone(DEFAULT_CATEGORIES),
-        products: saved.products
-      };
+    if (window.__MELODY_SAVED_STATE__) {
+      return normalizeStateObj(window.__MELODY_SAVED_STATE__);
+    }
+    if (localSaved && localSaved.config && Array.isArray(localSaved.products)) {
+      return normalizeStateObj(localSaved);
     }
     return { config: clone(DEFAULT_CONFIG), categories: clone(DEFAULT_CATEGORIES), products: clone(DEFAULT_PRODUCTS) };
   }
@@ -637,7 +692,18 @@
   }
 
   function saveAll() {
-    safeSet(STORAGE_KEY, { config: state.config, categories: state.categories, products: state.products });
+    const payload = {
+      config: state.config,
+      categories: state.categories,
+      products: state.products,
+      updatedAt: Date.now()
+    };
+    const lsOk = safeSet(STORAGE_KEY, payload);
+    idbSet(STORAGE_KEY, payload).then((idbOk) => {
+      if (!lsOk && !idbOk) {
+        showToast('Kayıt alanı dolu. Yayınla sekmesinden HTML yedeğini indir.');
+      }
+    });
     safeSet('me_t_lang_v8', state.lang);
     safeSet('me_t_country_v8', state.country);
     safeSet('me_t_fav_v8', state.favorites);
@@ -664,7 +730,7 @@
     showToast._t = setTimeout(() => el.classList.remove('is-visible'), 2600);
   }
 
-  function resizeImageFile(file, maxW = 720, quality = 0.80) {
+  function resizeImageFile(file, maxW = 720, quality = 0.74) {
     if (window.__MELODY_MEDIA__ && window.__MELODY_MEDIA__.decodeFile) {
       return window.__MELODY_MEDIA__.decodeFile(file, maxW, quality);
     }
@@ -2022,10 +2088,13 @@
       document.getElementById('exEditBtn').addEventListener('click', () => { triggerDownload('melody-export-editor.html', generateExportHtml(false)); showToast('Düzenlenebilir yedek indiriliyor.'); });
       document.getElementById('exCodeBtn').addEventListener('click', () => { document.getElementById('exportCodeTextarea').value = generateExportHtml(true); openDrawer('exportCodeModal'); });
       document.getElementById('exResetBtn').addEventListener('click', () => {
-        state.config = clone(DEFAULT_CONFIG);
-        state.categories = clone(DEFAULT_CATEGORIES);
-        state.products = clone(DEFAULT_PRODUCTS);
-        saveAll(); refreshActiveView(); renderEditor(); showToast('Sıfırlandı.');
+        const base = window.__MELODY_SAVED_STATE__ ? normalizeStateObj(window.__MELODY_SAVED_STATE__) : { config: clone(DEFAULT_CONFIG), categories: clone(DEFAULT_CATEGORIES), products: clone(DEFAULT_PRODUCTS) };
+        state.config = base.config;
+        state.categories = base.categories;
+        state.products = base.products;
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        idbDel(STORAGE_KEY);
+        refreshActiveView(); renderEditor(); showToast('Sıfırlandı.');
       });
     }
   }
@@ -2290,4 +2359,19 @@
       syncHeaderMode();
     }
   })();
+
+  if (IS_EDIT_SESSION) {
+    idbGet(STORAGE_KEY).then((idbSaved) => {
+      if (idbSaved && idbSaved.config && Array.isArray(idbSaved.products)) {
+        const norm = normalizeStateObj(idbSaved);
+        state.config = norm.config;
+        state.categories = norm.categories;
+        state.products = norm.products;
+        refreshActiveView();
+        if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
+          renderEditor();
+        }
+      }
+    });
+  }
 })();

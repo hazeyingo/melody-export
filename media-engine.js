@@ -1404,14 +1404,63 @@ function decode(jpegData, userOpts = {}) {
     }
   }
 
+  function decodeViaImageElement(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () {
+        var img = new Image();
+        img.onload = function () { resolve(img); };
+        img.onerror = reject;
+        img.src = r.result;
+      };
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+
   async function decodeFileToDataUrl(file, maxW, quality) {
     maxW = maxW || 720;
-    quality = quality || 0.80;
-    var buf = await file.arrayBuffer();
-    var bytes = new Uint8Array(buf);
-    var srcCv = await decodeBytesToCanvas(bytes, file.type);
-    var w = srcCv.width;
-    var h = srcCv.height;
+    quality = quality || 0.74;
+    var drawable = null;
+    var needClose = false;
+    var w = 0;
+    var h = 0;
+
+    if (typeof createImageBitmap === 'function') {
+      try {
+        drawable = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        needClose = true;
+        w = drawable.width;
+        h = drawable.height;
+      } catch (e) {
+        drawable = null;
+      }
+    }
+
+    if (!drawable) {
+      try {
+        drawable = await decodeViaImageElement(file);
+        w = drawable.naturalWidth || drawable.width;
+        h = drawable.naturalHeight || drawable.height;
+      } catch (e) {
+        drawable = null;
+      }
+    }
+
+    if (!drawable) {
+      var buf = await file.arrayBuffer();
+      var bytes = new Uint8Array(buf);
+      drawable = await decodeBytesToCanvas(bytes, file.type);
+      w = drawable.width;
+      h = drawable.height;
+    }
+
+    if (!w || !h) {
+      throw new Error('Görsel boyutu okunamadı.');
+    }
+
+    var origW = w;
+    var origH = h;
     if (w > maxW) {
       h = Math.round(h * maxW / w);
       w = maxW;
@@ -1419,7 +1468,11 @@ function decode(jpegData, userOpts = {}) {
     var outCv = document.createElement('canvas');
     outCv.width = w;
     outCv.height = h;
-    outCv.getContext('2d').drawImage(srcCv, 0, 0, w, h);
+    var ctx = outCv.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(drawable, 0, 0, origW, origH, 0, 0, w, h);
+    if (needClose && drawable.close) drawable.close();
     var mime = (file.type === 'image/png' && maxW <= 400) ? 'image/png' : 'image/jpeg';
     var dataUrl = outCv.toDataURL(mime, quality);
     canvasCache.set(dataUrl, outCv);
