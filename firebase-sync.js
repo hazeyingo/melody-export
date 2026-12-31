@@ -186,24 +186,56 @@ function buildCombinedRemoteState() {
 }
 
 let applyTimer = null;
+async function loadAndApplyFromConfig(cfg) {
+  if (!cfg || suppressNextSnapshot || isSyncing) return;
+  try {
+    const orderArr = Array.isArray(cfg.productOrder) ? cfg.productOrder : [];
+    const prodSnaps = await Promise.all(
+      orderArr.map((pid) => getDoc(doc(db, 'products', String(pid))).catch(() => null))
+    );
+    const nextMap = new Map();
+    const prods = [];
+    for (const ps of prodSnaps) {
+      if (ps && ps.exists()) {
+        const data = ps.data();
+        nextMap.set(ps.id, data);
+        prods.push(data);
+      }
+    }
+    lastRemoteProductsMap = nextMap;
+    lastRemoteProductIds = new Set(nextMap.keys());
+
+    const resolvedSections = await resolveSections(cfg.homeSections || []);
+    const resolvedProducts = await Promise.all(prods.map(resolveProduct));
+
+    if (window.__MELODY_APP_HOOKS__ && window.__MELODY_APP_HOOKS__.applyRemoteState) {
+      window.__MELODY_APP_HOOKS__.applyRemoteState({
+        config: {
+          brandName: cfg.brandName || 'MELODY EXPORT',
+          monogram: cfg.monogram || 'ME',
+          logoDataUrl: cfg.logoDataUrl || '',
+          instagramHandle: cfg.instagramHandle || 'melodyexport',
+          whatsappNumber: cfg.whatsappNumber || '+90 530 054 17 44',
+          telegramHandle: cfg.telegramHandle || '',
+          emailDisplay: cfg.emailDisplay || '',
+          uiTexts: cfg.uiTexts || { tr: {}, en: {}, ru: {} },
+          homeSections: resolvedSections
+        },
+        categories: cfg.categories || [],
+        products: resolvedProducts
+      });
+    }
+  } catch (err) {
+    console.warn('Apply remote state failed:', err);
+  }
+}
+
 function scheduleApplyRemote() {
   if (suppressNextSnapshot) return;
   clearTimeout(applyTimer);
-  applyTimer = setTimeout(async () => {
-    if (!lastRemoteConfigSnap) return;
-    if (isSyncing) return;
-    const raw = buildCombinedRemoteState();
-    if (!raw) return;
-    try {
-      raw.config.homeSections = await resolveSections(raw.config.homeSections);
-      raw.products = await Promise.all(raw.products.map(resolveProduct));
-      if (window.__MELODY_APP_HOOKS__ && window.__MELODY_APP_HOOKS__.applyRemoteState) {
-        window.__MELODY_APP_HOOKS__.applyRemoteState(raw);
-      }
-    } catch (err) {
-      console.warn('Apply remote state failed:', err);
-    }
-  }, 150);
+  applyTimer = setTimeout(() => {
+    if (lastRemoteConfigSnap) loadAndApplyFromConfig(lastRemoteConfigSnap);
+  }, 100);
 }
 
 function startPublicListeners() {
@@ -213,18 +245,6 @@ function startPublicListeners() {
     scheduleApplyRemote();
   }, (err) => {
     console.warn('site_config listener error:', err);
-  });
-
-  onSnapshot(collection(db, 'products'), (snap) => {
-    const nextMap = new Map();
-    snap.forEach((d) => {
-      nextMap.set(d.id, d.data());
-    });
-    lastRemoteProductsMap = nextMap;
-    lastRemoteProductIds = new Set(nextMap.keys());
-    scheduleApplyRemote();
-  }, (err) => {
-    console.warn('products listener error:', err);
   });
 }
 
@@ -250,22 +270,6 @@ async function saveToCloudNow(payload) {
 
     const logoSmall = (cfg.logoDataUrl && cfg.logoDataUrl.length <= 490000) ? cfg.logoDataUrl : '';
     const productOrder = payload.products.map((p) => p.id);
-
-    await setDoc(doc(db, 'site_config', 'main'), {
-      brandName: String(cfg.brandName || 'MELODY EXPORT').slice(0, 120),
-      monogram: String(cfg.monogram || 'ME').slice(0, 10),
-      logoDataUrl: logoSmall,
-      instagramHandle: String(cfg.instagramHandle || 'melodyexport').slice(0, 100),
-      whatsappNumber: String(cfg.whatsappNumber || '').slice(0, 40),
-      telegramHandle: String(cfg.telegramHandle || '').slice(0, 100),
-      emailDisplay: String(cfg.emailDisplay || '').slice(0, 254),
-      uiTexts: cfg.uiTexts || { tr: {}, en: {}, ru: {} },
-      categories: Array.isArray(payload.categories) ? payload.categories.slice(0, 40) : [],
-      homeSections: cloudSections.slice(0, 30),
-      productOrder: productOrder.slice(0, 500),
-      updatedAt: Date.now(),
-      updatedBy: currentUser.email || ADMIN_EMAIL
-    });
 
     const currentIds = new Set();
     for (let i = 0; i < payload.products.length; i++) {
@@ -331,6 +335,22 @@ async function saveToCloudNow(payload) {
       }
     }
     lastRemoteProductIds = currentIds;
+
+    await setDoc(doc(db, 'site_config', 'main'), {
+      brandName: String(cfg.brandName || 'MELODY EXPORT').slice(0, 120),
+      monogram: String(cfg.monogram || 'ME').slice(0, 10),
+      logoDataUrl: logoSmall,
+      instagramHandle: String(cfg.instagramHandle || 'melodyexport').slice(0, 100),
+      whatsappNumber: String(cfg.whatsappNumber || '').slice(0, 40),
+      telegramHandle: String(cfg.telegramHandle || '').slice(0, 100),
+      emailDisplay: String(cfg.emailDisplay || '').slice(0, 254),
+      uiTexts: cfg.uiTexts || { tr: {}, en: {}, ru: {} },
+      categories: Array.isArray(payload.categories) ? payload.categories.slice(0, 40) : [],
+      homeSections: cloudSections.slice(0, 30),
+      productOrder: productOrder.slice(0, 500),
+      updatedAt: Date.now(),
+      updatedBy: currentUser.email || ADMIN_EMAIL
+    });
 
     lastSyncState = 'saved';
     lastSyncMsg = 'Canlıya kaydedildi';
