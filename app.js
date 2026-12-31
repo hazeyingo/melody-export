@@ -567,6 +567,15 @@
   }
 
   function getProductImages(p, selCol) {
+    const isSingleColor = !p || !Array.isArray(p.colors) || p.colors.length <= 1;
+    if (isSingleColor) {
+      const merged = [];
+      ensureProductImages(p).forEach((u) => { if (!merged.includes(u)) merged.push(u); });
+      if (selCol) {
+        ensureColorImages(selCol, p && p.image).forEach((u) => { if (!merged.includes(u)) merged.push(u); });
+      }
+      return merged.length ? merged : ensureProductImages(p);
+    }
     if (selCol) {
       const colImgs = ensureColorImages(selCol, p && p.image);
       if (colImgs.length) return colImgs;
@@ -1613,6 +1622,13 @@
           bej: { en: 'Beige', ru: 'Бежевый', hex: '#D6C8B4' }
         };
 
+        const syncFirstColorFromDraft = () => {
+          if (draftColors.length === 1 && draftColors[0]) {
+            draftColors[0].images = draftImages.slice();
+            draftColors[0].image = draftImages[0] || prod.image;
+          }
+        };
+
         const renderDraftGallery = () => {
           const wrap = document.getElementById('edProdGallery');
           if (!wrap) return;
@@ -1632,6 +1648,7 @@
             if (ix <= 0 || ix >= draftImages.length) return;
             const [picked] = draftImages.splice(ix, 1);
             draftImages.unshift(picked);
+            syncFirstColorFromDraft();
             renderDraftGallery();
           }));
           wrap.querySelectorAll('[data-ed-img-del]').forEach((b) => b.addEventListener('click', () => {
@@ -1640,13 +1657,21 @@
               return;
             }
             draftImages.splice(Number(b.dataset.edImgDel), 1);
+            syncFirstColorFromDraft();
             renderDraftGallery();
           }));
         };
 
         const renderDraftColors = () => {
           const wrap = document.getElementById('edColorsList');
+          const lbl = document.getElementById('edColorsLabel');
           if (!wrap) return;
+          if (draftColors.length <= 1) {
+            wrap.innerHTML = '';
+            if (lbl) lbl.style.display = 'none';
+            return;
+          }
+          if (lbl) lbl.style.display = '';
           wrap.innerHTML = draftColors.map((col, idx) => {
             const cImgs = ensureColorImages(col, draftImages[0]);
             return `
@@ -1721,6 +1746,10 @@
               return;
             }
             draftColors.splice(Number(b.dataset.colDel), 1);
+            if (draftColors.length === 1 && draftColors[0]) {
+              draftImages = ensureColorImages(draftColors[0], draftImages[0]).slice();
+              renderDraftGallery();
+            }
             renderDraftColors();
           }));
         };
@@ -1729,7 +1758,7 @@
           <button type="button" class="ed-mini" id="edProdBack" style="margin-bottom:14px;">← Ürün Listesine Dön</button>
           <form id="edProdForm">
             <div class="ed-input-row" style="margin-bottom:14px;">
-              <label>Ürün Fotoğrafları (Varsayılan / İlk Renk)</label>
+              <label>Ürün Fotoğrafları (Birden fazla seçebilirsin)</label>
               <div class="ed-gal-grid" id="edProdGallery"></div>
               <label class="ed-file-btn" style="display:inline-flex;margin-top:8px;">+ Fotoğraf Ekle (Çoklu)<input type="file" id="edProdFile" accept="image/*" multiple /></label>
             </div>
@@ -1749,7 +1778,7 @@
             <div class="ed-input-row"><label>1 Seri Adedi</label><input type="number" id="epPack" min="1" max="24" value="${prod.packSize}" /></div>
             <div class="ed-input-row"><label>Bedenler (virgülle)</label><input type="text" id="epSizes" value="${esc((prod.sizes || []).join(', '))}" /></div>
             <div class="ed-input-row">
-              <label>Renkler &amp; Her Rengin Kendi Fotoğrafları (📷 ile o renge çoklu foto ekle)</label>
+              <label id="edColorsLabel">Renkler &amp; Her Rengin Kendi Fotoğrafları (📷 ile o renge çoklu foto ekle)</label>
               <div class="ed-col-list" id="edColorsList"></div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
                 <label class="ed-file-btn" style="display:inline-flex;">+ Yeni Renk Ekle (Çoklu)<input type="file" id="edAddColorFiles" accept="image/*" multiple /></label>
@@ -1772,6 +1801,7 @@
           const files = Array.from(e.target.files || []);
           if (!files.length) return;
           try {
+            if (draftColors.length === 1) syncFirstColorFromDraft();
             let added = 0;
             for (const f of files) {
               const url = await resizeImageFile(f, 760, 0.80);
@@ -1794,13 +1824,15 @@
           e.target.value = '';
         });
         document.getElementById('edAddColorBtn').addEventListener('click', () => {
+          if (draftColors.length === 1) syncFirstColorFromDraft();
           draftColors.push({
             key: `c${Date.now()}_${draftColors.length}`,
             tr: '',
             en: '',
             ru: '',
             hex: '#444444',
-            image: draftImages[0] || prod.image
+            image: draftImages[0] || prod.image,
+            images: [draftImages[0] || prod.image]
           });
           renderDraftColors();
         });
@@ -1815,6 +1847,7 @@
               draftImages.push(url);
               added++;
             }
+            syncFirstColorFromDraft();
             renderDraftGallery();
             showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
           } catch {
@@ -1831,6 +1864,7 @@
           const fabEn = document.getElementById('epFabricEn').value.trim() || fabTr;
           const fabRu = document.getElementById('epFabricRu').value.trim() || fabEn;
           const primaryImg = draftImages[0] || prod.image;
+          if (draftColors.length === 1) syncFirstColorFromDraft();
           const validColors = draftColors
             .filter((col) => col && (col.image || (Array.isArray(col.images) && col.images.length) || (col.tr || '').trim().length > 0))
             .map((col, i) => {
