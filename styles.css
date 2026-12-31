@@ -2075,5 +2075,55 @@ body.is-published-site [data-editor-only] {
   cursor: pointer;
 }
 
+/* ==================== PRODUCT REORDER CONTROLS ==================== */
+.onpage-reorder-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: inline-flex;
+  gap: 3px;
+}
+
+.onpage-reorder-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  background: rgba(255, 255, 255, 0.94);
+  color: #000000;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.onpage-reorder-btn:hover:not(:disabled) {
+  background: #000000;
+  color: #FFFFFF;
+  border-color: #000000;
+}
+
+.onpage-reorder-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.ed-prod-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.ed-prod-actions .ed-mini:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+
 
 

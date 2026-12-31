@@ -616,6 +616,26 @@
     `;
   }
 
+  function moveProduct(productId, dir, visibleIds) {
+    const arr = state.products;
+    const fromIdx = arr.findIndex((x) => x.id === productId);
+    if (fromIdx < 0) return false;
+    let toIdx = fromIdx + dir;
+    if (Array.isArray(visibleIds) && visibleIds.length) {
+      const vIdx = visibleIds.indexOf(productId);
+      const nIdx = vIdx + dir;
+      if (vIdx < 0 || nIdx < 0 || nIdx >= visibleIds.length) return false;
+      const neighborId = visibleIds[nIdx];
+      toIdx = arr.findIndex((x) => x.id === neighborId);
+    }
+    if (toIdx < 0 || toIdx >= arr.length || toIdx === fromIdx) return false;
+    const tmp = arr[fromIdx];
+    arr[fromIdx] = arr[toIdx];
+    arr[toIdx] = tmp;
+    saveAll();
+    return true;
+  }
+
   function saveAll() {
     safeSet(STORAGE_KEY, { config: state.config, categories: state.categories, products: state.products });
     safeSet('me_t_lang_v8', state.lang);
@@ -1016,7 +1036,7 @@
       return;
     }
 
-    grid.innerHTML = items.map((p) => {
+    grid.innerHTML = items.map((p, idx) => {
       const colors = Array.isArray(p.colors) ? p.colors : [];
       const savedKey = state.cardColorMap[p.id];
       const selColObj = colors.find((c) => c.key === savedKey) || colors[0] || null;
@@ -1028,6 +1048,10 @@
           <div class="t-card__media">
             <img src="${cardImg}" alt="${esc(loc(p.title))}" />
             ${imgs.length > 1 ? `<span class="t-card__count">${imgs.length}</span>` : ''}
+            <div class="onpage-reorder-bar" data-editor-only data-stop-route>
+              <button type="button" class="onpage-reorder-btn" data-card-move="${esc(p.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Sola taşı" title="Öne taşı">←</button>
+              <button type="button" class="onpage-reorder-btn" data-card-move="${esc(p.id)}" data-move-dir="1" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="Sağa taşı" title="Arkaya taşı">→</button>
+            </div>
             <label class="onpage-photo-badge onpage-photo-badge--sm" data-editor-only data-stop-route>
               📷 Resim Ekle
               <input type="file" accept="image/*" multiple data-direct-prod-img="${esc(p.id)}" />
@@ -1903,20 +1927,28 @@
 
       body.innerHTML = `
         <button type="button" class="t-btn" id="edAddProdBtn" style="margin-bottom:14px;">+ Yeni Ürün & Resim Ekle</button>
-        ${state.products.map((p) => `
+        ${state.products.map((p, idx) => `
           <div class="ed-prod-row">
             <img src="${p.image}" alt="${esc(p.title.tr)}" />
             <div style="min-width:0;">
               <div style="font-size:11px;color:var(--ink-muted);">${esc(p.sku)}</div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.title.tr)}</div>
             </div>
-            <div style="display:flex;gap:4px;">
+            <div class="ed-prod-actions">
+              <button type="button" class="ed-mini" data-ep-move="${esc(p.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Yukarı taşı" aria-label="Yukarı taşı">↑</button>
+              <button type="button" class="ed-mini" data-ep-move="${esc(p.id)}" data-move-dir="1" ${idx === state.products.length - 1 ? 'disabled' : ''} title="Aşağı taşı" aria-label="Aşağı taşı">↓</button>
               <button type="button" class="ed-mini" data-ep-edit="${esc(p.id)}">Düzenle</button>
               <button type="button" class="ed-mini" data-ep-del="${esc(p.id)}">Sil</button>
             </div>
           </div>`).join('')}
       `;
       document.getElementById('edAddProdBtn').addEventListener('click', () => { state.editingProductId = '__NEW__'; renderEditor(); });
+      body.querySelectorAll('[data-ep-move]').forEach((b) => b.addEventListener('click', () => {
+        if (moveProduct(b.dataset.epMove, Number(b.dataset.moveDir))) {
+          refreshActiveView();
+          renderEditor();
+        }
+      }));
       body.querySelectorAll('[data-ep-edit]').forEach((b) => b.addEventListener('click', () => { state.editingProductId = b.dataset.epEdit; renderEditor(); }));
       body.querySelectorAll('[data-ep-del]').forEach((b) => b.addEventListener('click', () => {
         state.products = state.products.filter((x) => x.id !== b.dataset.epDel);
@@ -2156,6 +2188,20 @@
   });
 
   document.body.addEventListener('click', (e) => {
+    const cardMoveBtn = e.target.closest('[data-card-move]');
+    if (cardMoveBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const pid = cardMoveBtn.dataset.cardMove;
+      const dir = Number(cardMoveBtn.dataset.moveDir);
+      const visibleIds = getCategoryProducts().map((x) => x.id);
+      if (moveProduct(pid, dir, visibleIds)) {
+        renderCategoryPage();
+        showToast('Sıralama güncellendi.');
+      }
+      return;
+    }
+
     const moreColorsBtn = e.target.closest('[data-toggle-more-colors]');
     if (moreColorsBtn) {
       e.preventDefault();
