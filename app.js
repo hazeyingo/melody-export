@@ -998,7 +998,6 @@
       const colors = Array.isArray(p.colors) ? p.colors : [];
       const savedKey = state.cardColorMap[p.id];
       const selColObj = colors.find((c) => c.key === savedKey) || colors[0] || null;
-      const colLabel = selColObj ? loc(selColObj) : '';
       const waHref = getProductWaUrl(p, selColObj);
       const imgs = ensureProductImages(p);
       const cardImg = (selColObj && selColObj.image) || imgs[0] || p.image;
@@ -1014,7 +1013,7 @@
           </div>
           ${renderColorThumbRow(p, selColObj ? selColObj.key : '', 'card')}
           <div class="t-card__info">
-            <div class="t-card__title">${esc(loc(p.title))}${colLabel ? ` · ${esc(colLabel.toLowerCase())}` : ''}</div>
+            <div class="t-card__title">${esc(loc(p.title))}</div>
             <div class="t-card__meta">${esc(p.sku)} · 1 ${esc(t('pack'))} (${p.packSize} ${esc(t('pcs'))})</div>
             <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="t-card__wa-btn" data-wa-btn>
               ${WA_ICON_SVG}
@@ -1096,6 +1095,7 @@
             </div>
           ` : ''}
         </div>
+        ${colors.length > 1 ? renderColorThumbRow(p, selCol.key, 'pdp') : ''}
         ${hasMulti ? `
           <div class="pdp-thumbs" id="pdpThumbs">
             ${galleryImgs.map((src, idx) => `
@@ -1114,6 +1114,10 @@
             📷 Fotoğraf Ekle (Çoklu)
             <input type="file" accept="image/*" multiple id="pdpDirectImgInput" />
           </label>
+          <label class="onpage-pdp-upload">
+            🎨 Renk Fotoğrafı Ekle
+            <input type="file" accept="image/*" multiple id="pdpDirectColorInput" />
+          </label>
           <button type="button" class="onpage-pdp-editbtn" id="pdpDirectEditBtn">✎ Bilgileri Düzenle</button>
         </div>
         <a href="${prodWaUrl}" target="_blank" rel="noopener noreferrer" class="pdp-photo-wa-btn" data-wa-btn>
@@ -1126,20 +1130,6 @@
           <div class="pdp-sku">${esc(p.sku)}</div>
           <h1 class="pdp-title">${esc(loc(p.title))}</h1>
         </div>
-
-        ${colors.length > 1 ? `
-          <div>
-            <div style="font-size:11px;color:var(--ink-muted);margin-bottom:8px;">${esc(loc(selCol))}</div>
-            ${renderColorThumbRow(p, selCol.key, 'pdp')}
-          </div>
-        ` : `
-          <div>
-            <div style="font-size:11px;color:var(--ink-muted);margin-bottom:10px;">${esc(loc(selCol))}</div>
-            <div class="pdp-swatches">
-              ${colors.map((c) => `<button type="button" class="pdp-swatch ${c.key === selCol.key ? 'is-selected' : ''}" style="background:${esc(c.hex)};" data-pdp-col="${esc(c.key)}" title="${esc(loc(c))}"></button>`).join('')}
-            </div>
-          </div>
-        `}
 
         <div>
           <div style="font-size:11px;color:var(--ink-muted);margin-bottom:10px;">${esc(t('sizesLabel'))} · 1 ${esc(t('pack'))} (${p.packSize} ${esc(t('pcs'))})</div>
@@ -1270,6 +1260,35 @@
           saveAll();
           renderProductPage();
           showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
+        } catch {
+          showToast('Fotoğraf yüklenemedi.');
+        }
+      });
+    }
+    const pdpColInp = document.getElementById('pdpDirectColorInput');
+    if (pdpColInp) {
+      pdpColInp.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        try {
+          if (!Array.isArray(p.colors)) p.colors = [];
+          const gal = ensureProductImages(p);
+          let added = 0;
+          let lastKey = state.pdpColorKey;
+          for (const f of files) {
+            const dataUrl = await resizeImageFile(f, 760, 0.80);
+            const key = `c${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+            p.colors.push({ key, tr: '', en: '', ru: '', hex: '#444444', image: dataUrl });
+            if (!gal.includes(dataUrl)) gal.push(dataUrl);
+            lastKey = key;
+            added++;
+          }
+          p.images = gal;
+          p.image = gal[0];
+          state.pdpColorKey = lastKey;
+          saveAll();
+          renderProductPage();
+          showToast(added === 1 ? '1 renk fotoğrafı eklendi.' : `${added} renk fotoğrafı eklendi.`);
         } catch {
           showToast('Fotoğraf yüklenemedi.');
         }
@@ -1760,7 +1779,10 @@
             <div class="ed-input-row">
               <label>Renk Seçenekleri &amp; Fotoğrafları (Her renge ayrı fotoğraf yükle)</label>
               <div class="ed-col-list" id="edColorsList"></div>
-              <button type="button" class="ed-mini" id="edAddColorBtn" style="margin-top:6px;">+ Renk Ekle</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                <label class="ed-file-btn" style="display:inline-flex;">+ Renk Fotoğrafı Ekle (Çoklu)<input type="file" id="edAddColorFiles" accept="image/*" multiple /></label>
+                <button type="button" class="ed-mini" id="edAddColorBtn">+ Boş Renk Satırı</button>
+              </div>
             </div>
             <div class="ed-input-row"><label>Kumaş Bilgisi (TR / EN / RU)</label>
               <div style="display:grid;grid-template-columns:1fr;gap:4px;">
@@ -1774,6 +1796,32 @@
         `;
         renderDraftGallery();
         renderDraftColors();
+        document.getElementById('edAddColorFiles').addEventListener('change', async (e) => {
+          const files = Array.from(e.target.files || []);
+          if (!files.length) return;
+          try {
+            let added = 0;
+            for (const f of files) {
+              const url = await resizeImageFile(f, 760, 0.80);
+              draftColors.push({
+                key: `c${Date.now()}_${Math.floor(Math.random() * 10000)}`,
+                tr: '',
+                en: '',
+                ru: '',
+                hex: '#444444',
+                image: url
+              });
+              if (!draftImages.includes(url)) draftImages.push(url);
+              added++;
+            }
+            renderDraftGallery();
+            renderDraftColors();
+            showToast(added === 1 ? '1 renk fotoğrafı eklendi.' : `${added} renk fotoğrafı eklendi.`);
+          } catch {
+            showToast('Fotoğraf yüklenemedi.');
+          }
+          e.target.value = '';
+        });
         document.getElementById('edAddColorBtn').addEventListener('click', () => {
           draftColors.push({
             key: `c${Date.now()}_${draftColors.length}`,
@@ -1813,10 +1861,10 @@
           const fabRu = document.getElementById('epFabricRu').value.trim() || fabEn;
           const primaryImg = draftImages[0] || prod.image;
           const validColors = draftColors
-            .filter((col) => (col.tr || '').trim().length > 0)
+            .filter((col) => col && (col.image || (col.tr || '').trim().length > 0))
             .map((col, i) => {
-              const n = col.tr.trim();
-              const d = colorDict[n.toLowerCase()];
+              const n = (col.tr || '').trim();
+              const d = n ? colorDict[n.toLowerCase()] : null;
               return {
                 key: col.key || `c${i}_${n.toLowerCase().replace(/[^a-z0-9]/g, '') || i}`,
                 tr: n,
@@ -1826,7 +1874,7 @@
                 image: col.image || primaryImg
               };
             });
-          const colors = validColors.length ? validColors : [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: primaryImg }];
+          const colors = validColors.length ? validColors : [{ key: 'default', tr: '', en: '', ru: '', hex: '#181818', image: primaryImg }];
           const item = {
             id: prod.id, sku: document.getElementById('epSku').value.trim().toUpperCase(),
             category: document.getElementById('epCat').value, isNew: document.getElementById('epIsNew').checked,
@@ -2123,7 +2171,7 @@
           const imgEl = card.querySelector('.t-card__media img');
           if (imgEl && (colObj.image || prod.image)) imgEl.src = colObj.image || prod.image;
           const titleEl = card.querySelector('.t-card__title');
-          if (titleEl) titleEl.textContent = `${loc(prod.title)} · ${loc(colObj).toLowerCase()}`;
+          if (titleEl) titleEl.textContent = loc(prod.title);
           const waEl = card.querySelector('.t-card__wa-btn');
           if (waEl) waEl.href = getProductWaUrl(prod, colObj);
         }
