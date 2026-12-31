@@ -213,8 +213,7 @@ function fromFsDoc(docJson) {
 }
 
 async function fetchJsonNoCache(path) {
-  const sep = path.includes('?') ? '&' : '?';
-  const resp = await fetch(`${REST_BASE}${path}${sep}_t=${Date.now()}`, { cache: 'no-store' });
+  const resp = await fetch(`${REST_BASE}${path}`, { cache: 'no-store' });
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
   return resp.json();
 }

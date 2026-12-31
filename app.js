@@ -1759,7 +1759,7 @@
         const selectableCats = prodCats.length ? prodCats : state.categories;
         const prod = isNew ? {
           id: 'me-' + Date.now(), sku: 'ME-' + Math.floor(100000 + Math.random() * 899999),
-          category: (selectableCats[0] && selectableCats[0].slug) || 'tops', isNew: true, packSize: 4, sizes: ['S', 'M', 'L', 'XL'],
+          category: (selectableCats.some((cat) => cat.slug === state.route.cat) ? state.route.cat : ((selectableCats[0] && selectableCats[0].slug) || 'tops')), isNew: true, packSize: 4, sizes: ['S', 'M', 'L', 'XL'],
           image: state.products[0]?.image || hb.heroLeftImg,
           title: { tr: '', en: '', ru: '' }, fabric: { tr: '', en: '', ru: '' },
           colors: [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: state.products[0]?.image || hb.heroLeftImg }]
