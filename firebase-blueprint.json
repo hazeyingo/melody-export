@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Public storefront branding, menus/categories, homepage section metadata, UI texts, and WhatsApp/Instagram contact settings.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string" },
+        "monogram": { "type": "string" },
+        "logoDataUrl": { "type": "string" },
+        "instagramHandle": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "telegramHandle": { "type": "string" },
+        "emailDisplay": { "type": "string" },
+        "uiTexts": { "type": "object" },
+        "categories": { "type": "array" },
+        "homeSections": { "type": "array" },
+        "productOrder": { "type": "array" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["brandName", "categories", "homeSections", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Wholesale fashion catalog item with multilingual title/fabric, sizes, pack size, and references to isolated per-color photo media documents.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sku": { "type": "string" },
+        "category": { "type": "string" },
+        "isNew": { "type": "boolean" },
+        "packSize": { "type": "number" },
+        "sizes": { "type": "array" },
+        "image": { "type": "string" },
+        "images": { "type": "array" },
+        "title": { "type": "object" },
+        "fabric": { "type": "object" },
+        "colors": { "type": "array" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "sku", "category", "isNew", "packSize", "title", "colors", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Compressed image data URL stored individually so products can hold unlimited photos without hitting the 1 MiB document cap.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dataUrl": { "type": "string" },
+        "kind": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "dataUrl", "createdAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"],
+    "adminEmail": "melodi461@gmail.com"
+  },
+  "firestore": {
+    "/site_config/{docId}": {
+      "schema": "#/entities/SiteConfig",
+      "description": "Singleton main site configuration (docId = 'main'). Publicly readable, writable only by verified admin."
+    },
+    "/products/{productId}": {
+      "schema": "#/entities/Product",
+      "description": "Publicly readable catalog products, writable only by verified admin."
+    },
+    "/media/{mediaId}": {
+      "schema": "#/entities/MediaItem",
+      "description": "Publicly readable compressed photo documents, writable only by verified admin."
+    }
+  }
+}

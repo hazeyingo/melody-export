@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <script>
@@ -230,16 +230,17 @@
       <h2 class="drawer__title">Site Düzenleyici</h2>
       <button type="button" data-close-drawers>✕</button>
     </div>
+    <div class="ed-cloud-bar" id="edCloudBar"></div>
     <div class="ed-tabs" role="tablist">
       <button type="button" class="ed-tab is-active" data-ed-tab="home">Ana Sayfa</button>
       <button type="button" class="ed-tab" data-ed-tab="menus">Menüler</button>
       <button type="button" class="ed-tab" data-ed-tab="products">Ürünler</button>
       <button type="button" class="ed-tab" data-ed-tab="texts">Yazılar</button>
-      <button type="button" class="ed-tab" data-ed-tab="export">Yayınla</button>
+      <button type="button" class="ed-tab" data-ed-tab="export">Yedek</button>
     </div>
     <div class="drawer__body" id="editorBody"></div>
     <div class="drawer__foot">
-      <button type="button" class="t-btn" id="edQuickExportBtn">Yayına Hazır HTML İndir</button>
+      <button type="button" class="t-btn" id="edQuickSaveCloudBtn">Canlıya Kaydet</button>
     </div>
   </aside>
 
@@ -278,6 +279,7 @@
 
   <script src="./media-engine.js?v=3"></script>
   <script id="melodySavedState" src="./saved-state.js?v=2"></script>
-  <script src="./app.js?v=12"></script>
+  <script src="./app.js?v=13"></script>
+  <script type="module" src="./firebase-sync.js?v=1"></script>
 </body>
 </html>

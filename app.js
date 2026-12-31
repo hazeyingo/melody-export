@@ -700,10 +700,13 @@
     };
     const lsOk = safeSet(STORAGE_KEY, payload);
     idbSet(STORAGE_KEY, payload).then((idbOk) => {
-      if (!lsOk && !idbOk) {
-        showToast('Kayıt alanı dolu. Yayınla sekmesinden HTML yedeğini indir.');
+      if (!lsOk && !idbOk && !(window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.isOwner())) {
+        showToast('Kayıt alanı dolu. Yedek sekmesinden HTML yedeğini indir.');
       }
     });
+    if (window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.isOwner()) {
+      window.__MELODY_CLOUD__.scheduleSave(payload);
+    }
     safeSet('me_t_lang_v8', state.lang);
     safeSet('me_t_country_v8', state.country);
     safeSet('me_t_fav_v8', state.favorites);
@@ -2138,22 +2141,20 @@
       return;
     }
 
-    /* -------- TAB 5: YAYINLA & KAYDET -------- */
+    /* -------- TAB 5: YEDEK -------- */
     if (state.editorTab === 'export') {
       body.innerHTML = `
         <div style="display:flex;flex-direction:column;gap:10px;">
           <p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted);line-height:1.5;">
-            Yaptığınız tüm fotoğraf, menü ve yazı değişiklikleri otomatik kaydedilir. İşiniz bittiğinde aşağıdaki butonla yayına hazır dosyanızı indirebilirsiniz:
+            Üstten Google hesabınla giriş yaptığında yaptığın her değişiklik <strong>otomatik olarak canlıya kaydedilir</strong>. İstersen aşağıdan telefonuna güvenli bir yedek alabilirsin:
           </p>
-          <button type="button" class="t-btn" id="exCleanBtn">Yayına Hazır HTML İndir (Editörsüz)</button>
           <button type="button" class="t-btn t-btn--outline" id="exEditBtn">Düzenlenebilir HTML Yedek İndir</button>
           <button type="button" class="t-btn t-btn--outline" id="exCodeBtn">HTML Kodunu Göster / Kopyala</button>
           <button type="button" class="t-btn t-btn--outline" id="exResetBtn">Varsayılanlara Sıfırla</button>
         </div>
       `;
-      document.getElementById('exCleanBtn').addEventListener('click', () => { triggerDownload('melody-export.html', generateExportHtml(true)); showToast('Yayına hazır HTML indiriliyor.'); });
       document.getElementById('exEditBtn').addEventListener('click', () => { triggerDownload('melody-export-editor.html', generateExportHtml(false)); showToast('Düzenlenebilir yedek indiriliyor.'); });
-      document.getElementById('exCodeBtn').addEventListener('click', () => { document.getElementById('exportCodeTextarea').value = generateExportHtml(true); openDrawer('exportCodeModal'); });
+      document.getElementById('exCodeBtn').addEventListener('click', () => { document.getElementById('exportCodeTextarea').value = generateExportHtml(false); openDrawer('exportCodeModal'); });
       document.getElementById('exResetBtn').addEventListener('click', () => {
         const base = window.__MELODY_SAVED_STATE__ ? normalizeStateObj(window.__MELODY_SAVED_STATE__) : { config: clone(DEFAULT_CONFIG), categories: clone(DEFAULT_CATEGORIES), products: clone(DEFAULT_PRODUCTS) };
         state.config = base.config;
@@ -2261,8 +2262,13 @@
 
   const edBtn = document.getElementById('openEditorBtn');
   if (edBtn) edBtn.addEventListener('click', () => openEditor('home'));
-  const edQuick = document.getElementById('edQuickExportBtn');
-  if (edQuick) edQuick.addEventListener('click', () => { triggerDownload('melody-export.html', generateExportHtml(true)); showToast('Yayına hazır HTML indiriliyor.'); });
+  const edCloudSave = document.getElementById('edQuickSaveCloudBtn');
+  if (edCloudSave) edCloudSave.addEventListener('click', () => {
+    const cloud = window.__MELODY_CLOUD__;
+    if (!cloud) { showToast('Canlı bağlantı hazırlanıyor...'); return; }
+    if (!cloud.isOwner()) { cloud.signIn(); return; }
+    cloud.saveNow({ config: state.config, categories: state.categories, products: state.products });
+  });
   const cpCode = document.getElementById('copyExportCodeBtn');
   if (cpCode) cpCode.addEventListener('click', () => {
     const ta = document.getElementById('exportCodeTextarea'); ta.select();
@@ -2468,8 +2474,74 @@
     }
   })();
 
+  function renderCloudBar(detail) {
+    const bar = document.getElementById('edCloudBar');
+    if (!bar) return;
+    const cloud = window.__MELODY_CLOUD__;
+    const info = detail || {
+      user: cloud ? cloud.getUser() : null,
+      isOwner: cloud ? cloud.isOwner() : false,
+      syncState: cloud ? cloud.getStatus().state : 'idle',
+      syncMsg: cloud ? cloud.getStatus().msg : ''
+    };
+    const footBtn = document.getElementById('edQuickSaveCloudBtn');
+    if (!info.user) {
+      bar.innerHTML = `
+        <span class="ed-cloud-status"><span class="ed-cloud-dot"></span>Canlı kayıt için giriş yap</span>
+        <button type="button" class="ed-cloud-btn" id="edCloudSignInBtn">Google ile Giriş</button>
+      `;
+      if (footBtn) footBtn.textContent = 'Google ile Giriş & Canlı Kayıt';
+      const b = document.getElementById('edCloudSignInBtn');
+      if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signIn());
+    } else if (!info.isOwner) {
+      bar.innerHTML = `
+        <span class="ed-cloud-status"><span class="ed-cloud-dot ed-cloud-dot--err"></span>Yetkisiz hesap</span>
+        <button type="button" class="ed-cloud-btn ed-cloud-btn--outline" id="edCloudSignOutBtn">Çıkış</button>
+      `;
+      if (footBtn) footBtn.textContent = 'Sadece yönetici kaydedebilir';
+      const b = document.getElementById('edCloudSignOutBtn');
+      if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signOut());
+    } else {
+      const dotCls = info.syncState === 'saving'
+        ? 'ed-cloud-dot--saving'
+        : (info.syncState === 'error' ? 'ed-cloud-dot--err' : 'ed-cloud-dot--ok');
+      const statusTxt = info.syncMsg || 'Canlı Kayıt Aktif';
+      bar.innerHTML = `
+        <span class="ed-cloud-status"><span class="ed-cloud-dot ${dotCls}"></span>${esc(statusTxt)}</span>
+        <button type="button" class="ed-cloud-btn ed-cloud-btn--outline" id="edCloudSignOutBtn">Çıkış</button>
+      `;
+      if (footBtn) footBtn.textContent = info.syncState === 'saving' ? 'Kaydediliyor...' : 'Canlıya Kaydet';
+      const b = document.getElementById('edCloudSignOutBtn');
+      if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signOut());
+    }
+  }
+
+  window.addEventListener('melody-cloud-status', (e) => renderCloudBar(e.detail));
+  renderCloudBar();
+
+  window.__MELODY_APP_HOOKS__ = {
+    getPayload: () => ({
+      config: state.config,
+      categories: state.categories,
+      products: state.products
+    }),
+    applyRemoteState: (raw) => {
+      if (!raw || !raw.config || !Array.isArray(raw.products)) return;
+      const norm = normalizeStateObj(raw);
+      state.config = norm.config;
+      state.categories = norm.categories;
+      state.products = norm.products;
+      refreshActiveView();
+      if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
+        if (!state.editingProductId) renderEditor();
+      }
+    },
+    toast: showToast
+  };
+
   if (IS_EDIT_SESSION) {
     idbGet(STORAGE_KEY).then((idbSaved) => {
+      if (window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.isOwner()) return;
       if (idbSaved && idbSaved.config && Array.isArray(idbSaved.products)) {
         const norm = normalizeStateObj(idbSaved);
         state.config = norm.config;

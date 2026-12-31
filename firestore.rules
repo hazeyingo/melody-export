@@ -1,0 +1,101 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection site_config (ID: 'main') -> fields: brandName: string (<=120), monogram: string (<=10), logoDataUrl: string (<=500000), instagramHandle: string (<=100), whatsappNumber: string (<=40), telegramHandle: string (<=100), emailDisplay: string (<=254), uiTexts: map, categories: list (<=40), homeSections: list (<=30), productOrder: list (<=500), updatedAt: number, updatedBy: string (<=254)
+// - Collection products (ID: productId) -> fields: id: string (<=120), sku: string (<=80), category: string (<=80), isNew: bool, packSize: number (1..100), sizes: list (<=30), image: string (<=2048), images: list (<=40), title: map, fabric: map, colors: list (<=30), order: number, updatedAt: number
+// - Collection media (ID: mediaId) -> fields: id: string (<=120), dataUrl: string (<=950000), kind: string (<=40), ownerId: string (<=128), createdAt: number
+//
+// Access Matrix:
+// - site_config: get/list: public (public storefront catalog explicitly requested); create/update: single verified admin (melodi461@gmail.com); delete: denied
+// - products: get/list: public (public storefront catalog explicitly requested); create/update/delete: single verified admin (melodi461@gmail.com)
+// - media: get/list: public (public storefront product/homepage photos explicitly requested); create/update/delete: single verified admin (melodi461@gmail.com)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'melodi461@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['brandName', 'categories', 'homeSections', 'updatedAt'])
+        && data.keys().hasOnly([
+          'brandName', 'monogram', 'logoDataUrl', 'instagramHandle',
+          'whatsappNumber', 'telegramHandle', 'emailDisplay',
+          'uiTexts', 'categories', 'homeSections', 'productOrder',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.brandName is string && data.brandName.size() <= 120
+        && data.categories is list && data.categories.size() <= 40
+        && data.homeSections is list && data.homeSections.size() <= 30
+        && data.updatedAt is number
+        && data.get('monogram', '') is string && data.get('monogram', '').size() <= 10
+        && data.get('logoDataUrl', '') is string && data.get('logoDataUrl', '').size() <= 500000
+        && data.get('instagramHandle', '') is string && data.get('instagramHandle', '').size() <= 100
+        && data.get('whatsappNumber', '') is string && data.get('whatsappNumber', '').size() <= 40
+        && data.get('telegramHandle', '') is string && data.get('telegramHandle', '').size() <= 100
+        && data.get('emailDisplay', '') is string && data.get('emailDisplay', '').size() <= 254
+        && data.get('updatedBy', '') is string && data.get('updatedBy', '').size() <= 254
+        && data.get('uiTexts', {}) is map
+        && data.get('productOrder', []) is list && data.get('productOrder', []).size() <= 500;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'sku', 'category', 'isNew', 'packSize', 'title', 'colors', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'sku', 'category', 'isNew', 'packSize', 'sizes',
+          'image', 'images', 'title', 'fabric', 'colors', 'order', 'updatedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 120
+        && data.sku is string && data.sku.size() <= 80
+        && data.category is string && data.category.size() <= 80
+        && data.isNew is bool
+        && data.packSize is number && data.packSize >= 1 && data.packSize <= 100
+        && data.title is map
+        && data.colors is list && data.colors.size() <= 30
+        && data.updatedAt is number
+        && data.get('sizes', []) is list && data.get('sizes', []).size() <= 30
+        && data.get('image', '') is string && data.get('image', '').size() <= 2048
+        && data.get('images', []) is list && data.get('images', []).size() <= 40
+        && data.get('fabric', {}) is map
+        && data.get('order', 0) is number;
+    }
+
+    function isValidMedia(data) {
+      return data.keys().hasAll(['id', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['id', 'dataUrl', 'kind', 'ownerId', 'createdAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 120
+        && data.dataUrl is string && data.dataUrl.size() > 0 && data.dataUrl.size() <= 950000
+        && data.createdAt is number
+        && data.get('kind', '') is string && data.get('kind', '').size() <= 40
+        && data.get('ownerId', '') is string && data.get('ownerId', '').size() <= 128;
+    }
+
+    match /site_config/{docId} {
+      allow get, list: if docId == 'main';
+      allow create, update: if docId == 'main' && isAdmin() && isValidSiteConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidProduct(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /media/{mediaId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidMedia(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

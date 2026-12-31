@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyB_wb590oo0YarkYI2uuVEyJspMvqYW4L8",
+  "appId": "1:170156968184:web:1b020dc85d6b5d2d4bd30d",
+  "authDomain": "melody-export-web-2026.firebaseapp.com",
+  "messagingSenderId": "170156968184",
+  "projectId": "melody-export-web-2026",
+  "projectNumber": "170156968184",
+  "storageBucket": "melody-export-web-2026.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "melody-export-db"
+}

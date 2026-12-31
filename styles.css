@@ -2220,6 +2220,61 @@ body.is-published-site [data-editor-only] {
   }
 }
 
+/* ==================== FIREBASE LIVE SYNC BAR ==================== */
+.ed-cloud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: #FAFAFA;
+  font-size: 11px;
+  min-height: 44px;
+}
+
+.ed-cloud-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111111;
+}
+
+.ed-cloud-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #999999;
+  flex-shrink: 0;
+}
+
+.ed-cloud-dot--ok { background: #1A9D4B; }
+.ed-cloud-dot--saving { background: #D97706; }
+.ed-cloud-dot--err { background: #C41E22; }
+
+.ed-cloud-btn {
+  padding: 5px 10px;
+  border: 1px solid #000000;
+  background: #000000;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ed-cloud-btn--outline {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: var(--border);
+}
+
+
 
 
 
