@@ -185,28 +185,119 @@ function buildCombinedRemoteState() {
   };
 }
 
+const REST_BASE = 'https://firestore.googleapis.com/v1/projects/melody-export-web-2026/databases/melody-export-db/documents';
+let lastAppliedUpdatedAt = 0;
+
+function fromFsValue(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return Boolean(v.booleanValue);
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('nullValue' in v) return null;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromFsValue);
+  if ('mapValue' in v) {
+    const o = {};
+    const fields = v.mapValue.fields || {};
+    for (const k of Object.keys(fields)) o[k] = fromFsValue(fields[k]);
+    return o;
+  }
+  return null;
+}
+
+function fromFsDoc(docJson) {
+  if (!docJson || !docJson.fields) return null;
+  const o = {};
+  for (const k of Object.keys(docJson.fields)) o[k] = fromFsValue(docJson.fields[k]);
+  return o;
+}
+
+async function fetchJsonNoCache(path) {
+  const sep = path.includes('?') ? '&' : '?';
+  const resp = await fetch(`${REST_BASE}${path}${sep}_t=${Date.now()}`, { cache: 'no-store' });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.json();
+}
+
+async function resolveMediaUrlFast(url) {
+  if (!url || typeof url !== 'string') return url || '';
+  if (!url.startsWith(MEDIA_PREFIX)) return url;
+  const id = url.slice(MEDIA_PREFIX.length);
+  if (!id) return '';
+  if (mediaCache.has(id)) return mediaCache.get(id);
+  try {
+    const json = await fetchJsonNoCache(`/media/${encodeURIComponent(id)}`);
+    const data = fromFsDoc(json);
+    if (data && data.dataUrl) {
+      mediaCache.set(id, data.dataUrl);
+      return data.dataUrl;
+    }
+  } catch {}
+  return resolveMediaUrl(url);
+}
+
 let applyTimer = null;
 async function loadAndApplyFromConfig(cfg) {
-  if (!cfg || suppressNextSnapshot || isSyncing) return;
+  if (!cfg || suppressNextSnapshot || isSyncing || saveTimer !== null) return;
+  const remoteTs = Number(cfg.updatedAt || 0);
+  if (remoteTs && remoteTs < lastAppliedUpdatedAt) return;
   try {
     const orderArr = Array.isArray(cfg.productOrder) ? cfg.productOrder : [];
-    const prodSnaps = await Promise.all(
-      orderArr.map((pid) => getDoc(doc(db, 'products', String(pid))).catch(() => null))
+    const prodList = await Promise.all(
+      orderArr.map(async (pid) => {
+        try {
+          const json = await fetchJsonNoCache(`/products/${encodeURIComponent(String(pid))}`);
+          return fromFsDoc(json);
+        } catch {
+          try {
+            const ps = await getDoc(doc(db, 'products', String(pid)));
+            return ps.exists() ? ps.data() : null;
+          } catch {
+            return null;
+          }
+        }
+      })
     );
+    if (suppressNextSnapshot || isSyncing || saveTimer !== null) return;
+
     const nextMap = new Map();
     const prods = [];
-    for (const ps of prodSnaps) {
-      if (ps && ps.exists()) {
-        const data = ps.data();
-        nextMap.set(ps.id, data);
+    for (const data of prodList) {
+      if (data && data.id) {
+        nextMap.set(String(data.id), data);
         prods.push(data);
       }
     }
     lastRemoteProductsMap = nextMap;
     lastRemoteProductIds = new Set(nextMap.keys());
 
-    const resolvedSections = await resolveSections(cfg.homeSections || []);
-    const resolvedProducts = await Promise.all(prods.map(resolveProduct));
+    const resolvedSections = [];
+    for (const s of (cfg.homeSections || [])) {
+      const copy = JSON.parse(JSON.stringify(s));
+      copy.img = await resolveMediaUrlFast(copy.img);
+      resolvedSections.push(copy);
+    }
+
+    const resolvedProducts = [];
+    for (const p of prods) {
+      const copy = JSON.parse(JSON.stringify(p));
+      copy.image = await resolveMediaUrlFast(copy.image);
+      if (Array.isArray(copy.images)) {
+        copy.images = (await Promise.all(copy.images.map(resolveMediaUrlFast))).filter(Boolean);
+      }
+      if (Array.isArray(copy.colors)) {
+        for (const c of copy.colors) {
+          c.image = await resolveMediaUrlFast(c.image);
+          if (Array.isArray(c.images)) {
+            c.images = (await Promise.all(c.images.map(resolveMediaUrlFast))).filter(Boolean);
+          }
+        }
+      }
+      resolvedProducts.push(copy);
+    }
+
+    if (suppressNextSnapshot || isSyncing || saveTimer !== null) return;
+    if (remoteTs) lastAppliedUpdatedAt = remoteTs;
 
     if (window.__MELODY_APP_HOOKS__ && window.__MELODY_APP_HOOKS__.applyRemoteState) {
       window.__MELODY_APP_HOOKS__.applyRemoteState({
@@ -231,14 +322,30 @@ async function loadAndApplyFromConfig(cfg) {
 }
 
 function scheduleApplyRemote() {
-  if (suppressNextSnapshot) return;
+  if (suppressNextSnapshot || isSyncing || saveTimer !== null) return;
   clearTimeout(applyTimer);
   applyTimer = setTimeout(() => {
-    if (lastRemoteConfigSnap) loadAndApplyFromConfig(lastRemoteConfigSnap);
+    if (lastRemoteConfigSnap && !suppressNextSnapshot && !isSyncing && saveTimer === null) {
+      loadAndApplyFromConfig(lastRemoteConfigSnap);
+    }
   }, 100);
 }
 
+async function fetchInitialPublicState() {
+  try {
+    const json = await fetchJsonNoCache('/site_config/main');
+    const cfg = fromFsDoc(json);
+    if (cfg) {
+      lastRemoteConfigSnap = cfg;
+      await loadAndApplyFromConfig(cfg);
+    }
+  } catch (err) {
+    console.warn('Initial REST fetch failed:', err);
+  }
+}
+
 function startPublicListeners() {
+  fetchInitialPublicState();
   onSnapshot(doc(db, 'site_config', 'main'), (snap) => {
     if (!snap.exists()) return;
     lastRemoteConfigSnap = snap.data();
@@ -336,6 +443,7 @@ async function saveToCloudNow(payload) {
     }
     lastRemoteProductIds = currentIds;
 
+    const nowTs = Date.now();
     await setDoc(doc(db, 'site_config', 'main'), {
       brandName: String(cfg.brandName || 'MELODY EXPORT').slice(0, 120),
       monogram: String(cfg.monogram || 'ME').slice(0, 10),
@@ -348,9 +456,10 @@ async function saveToCloudNow(payload) {
       categories: Array.isArray(payload.categories) ? payload.categories.slice(0, 40) : [],
       homeSections: cloudSections.slice(0, 30),
       productOrder: productOrder.slice(0, 500),
-      updatedAt: Date.now(),
+      updatedAt: nowTs,
       updatedBy: currentUser.email || ADMIN_EMAIL
     });
+    lastAppliedUpdatedAt = nowTs;
 
     lastSyncState = 'saved';
     lastSyncMsg = 'Canlıya kaydedildi';
@@ -370,7 +479,7 @@ async function saveToCloudNow(payload) {
     return false;
   } finally {
     isSyncing = false;
-    setTimeout(() => { suppressNextSnapshot = false; }, 400);
+    setTimeout(() => { suppressNextSnapshot = false; }, 1200);
   }
 }
 
@@ -381,8 +490,9 @@ function scheduleSave(payload) {
   lastSyncMsg = 'Canlıya kaydediliyor...';
   notifyStatus();
   saveTimer = setTimeout(() => {
+    saveTimer = null;
     saveToCloudNow(payload);
-  }, 650);
+  }, 400);
 }
 
 async function signInOwner() {
