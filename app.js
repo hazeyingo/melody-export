@@ -547,18 +547,31 @@
     return list;
   }
 
-  function getProductImages(p, selCol) {
-    const base = ensureProductImages(p).slice();
-    if (selCol && typeof selCol.image === 'string' && selCol.image.trim()) {
-      const idx = base.indexOf(selCol.image);
-      if (idx > 0) {
-        base.splice(idx, 1);
-        base.unshift(selCol.image);
-      } else if (idx === -1) {
-        base.unshift(selCol.image);
-      }
+  function ensureColorImages(col, fallbackImg) {
+    if (!col) return [];
+    const list = [];
+    if (Array.isArray(col.images)) {
+      col.images.forEach((u) => {
+        if (typeof u === 'string' && u.trim() && !list.includes(u)) list.push(u);
+      });
     }
-    return base.length ? base : (p && p.image ? [p.image] : []);
+    if (typeof col.image === 'string' && col.image.trim() && !list.includes(col.image)) {
+      list.unshift(col.image);
+    }
+    if (!list.length && typeof fallbackImg === 'string' && fallbackImg.trim()) {
+      list.push(fallbackImg);
+    }
+    col.images = list;
+    if (list.length) col.image = list[0];
+    return list;
+  }
+
+  function getProductImages(p, selCol) {
+    if (selCol) {
+      const colImgs = ensureColorImages(selCol, p && p.image);
+      if (colImgs.length) return colImgs;
+    }
+    return ensureProductImages(p);
   }
 
   function renderColorThumbRow(p, selectedKey, scope) {
@@ -999,7 +1012,7 @@
       const savedKey = state.cardColorMap[p.id];
       const selColObj = colors.find((c) => c.key === savedKey) || colors[0] || null;
       const waHref = getProductWaUrl(p, selColObj);
-      const imgs = ensureProductImages(p);
+      const imgs = getProductImages(p, selColObj);
       const cardImg = (selColObj && selColObj.image) || imgs[0] || p.image;
       return `
         <article class="t-card" data-open-product="${esc(p.id)}">
@@ -1181,21 +1194,25 @@
         const files = Array.from(e.target.files || []);
         if (!files.length) return;
         try {
-          const list = ensureProductImages(p);
+          if (!Array.isArray(p.colors) || !p.colors.length) {
+            p.colors = [{ key: 'default', tr: '', en: '', ru: '', hex: '#181818', image: p.image, images: ensureProductImages(p) }];
+          }
+          const targetCol = p.colors.find((c) => c.key === selCol.key) || p.colors[0];
+          const colList = ensureColorImages(targetCol, p.image);
           let added = 0;
           for (const f of files) {
             const dataUrl = await resizeImageFile(f, 760, 0.80);
-            list.push(dataUrl);
+            colList.push(dataUrl);
             added++;
           }
-          p.images = list;
-          p.image = list[0];
-          if (Array.isArray(p.colors) && p.colors.length === 1) {
-            p.colors[0].image = list[0];
+          targetCol.images = colList;
+          targetCol.image = colList[0];
+          if (p.colors[0] && p.colors[0].key === targetCol.key) {
+            p.image = colList[0];
           }
           saveAll();
           renderProductPage();
-          showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
+          showToast(added === 1 ? 'Bu renge 1 fotoğraf eklendi.' : `Bu renge ${added} fotoğraf eklendi.`);
         } catch {
           showToast('Fotoğraf yüklenemedi.');
         }
@@ -1208,23 +1225,19 @@
         if (!files.length) return;
         try {
           if (!Array.isArray(p.colors)) p.colors = [];
-          const gal = ensureProductImages(p);
           let added = 0;
           let lastKey = state.pdpColorKey;
           for (const f of files) {
             const dataUrl = await resizeImageFile(f, 760, 0.80);
             const key = `c${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-            p.colors.push({ key, tr: '', en: '', ru: '', hex: '#444444', image: dataUrl });
-            if (!gal.includes(dataUrl)) gal.push(dataUrl);
+            p.colors.push({ key, tr: '', en: '', ru: '', hex: '#444444', image: dataUrl, images: [dataUrl] });
             lastKey = key;
             added++;
           }
-          p.images = gal;
-          p.image = gal[0];
           state.pdpColorKey = lastKey;
           saveAll();
           renderProductPage();
-          showToast(added === 1 ? '1 renk fotoğrafı eklendi.' : `${added} renk fotoğrafı eklendi.`);
+          showToast(added === 1 ? '1 yeni renk eklendi.' : `${added} yeni renk eklendi.`);
         } catch {
           showToast('Fotoğraf yüklenemedi.');
         }
@@ -1639,17 +1652,32 @@
         const renderDraftColors = () => {
           const wrap = document.getElementById('edColorsList');
           if (!wrap) return;
-          wrap.innerHTML = draftColors.map((col, idx) => `
-            <div class="ed-col-row">
-              <img src="${col.image || draftImages[0]}" alt="${esc(col.tr || '')}" class="ed-col-thumb" />
-              <input type="text" class="ed-col-name" data-col-name="${idx}" value="${esc(col.tr || '')}" placeholder="Renk adı (ör. Kırmızı)" />
-              <label class="ed-mini ed-col-upload" title="Bu renk için fotoğraf yükle">
-                📷
-                <input type="file" accept="image/*" data-col-file="${idx}" style="display:none;" />
-              </label>
-              <button type="button" class="ed-mini" data-col-del="${idx}" title="Rengi sil">✕</button>
-            </div>
-          `).join('');
+          wrap.innerHTML = draftColors.map((col, idx) => {
+            const cImgs = ensureColorImages(col, draftImages[0]);
+            return `
+              <div class="ed-col-row-wrap">
+                <div class="ed-col-row">
+                  <img src="${cImgs[0] || draftImages[0]}" alt="${esc(col.tr || '')}" class="ed-col-thumb" />
+                  <input type="text" class="ed-col-name" data-col-name="${idx}" value="${esc(col.tr || '')}" placeholder="Renk notu (isteğe bağlı)" />
+                  <label class="ed-mini ed-col-upload" title="Bu renge fotoğraf ekle (çoklu)">
+                    📷 ${cImgs.length > 1 ? `(${cImgs.length})` : ''}
+                    <input type="file" accept="image/*" multiple data-col-file="${idx}" style="display:none;" />
+                  </label>
+                  <button type="button" class="ed-mini" data-col-del="${idx}" title="Rengi sil">✕</button>
+                </div>
+                ${cImgs.length > 1 ? `
+                  <div class="ed-col-subimgs">
+                    ${cImgs.map((u, ui) => `
+                      <div class="ed-col-subimg">
+                        <img src="${u}" alt="" />
+                        <button type="button" data-col-subdel="${idx}:${ui}" title="Bu fotoğrafı sil">✕</button>
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('');
 
           wrap.querySelectorAll('[data-col-name]').forEach((inp) => inp.addEventListener('input', () => {
             const ix = Number(inp.dataset.colName);
@@ -1662,21 +1690,34 @@
           }));
 
           wrap.querySelectorAll('[data-col-file]').forEach((inp) => inp.addEventListener('change', async (e) => {
-            const f = e.target.files && e.target.files[0];
-            if (!f) return;
+            const files = Array.from(e.target.files || []);
+            if (!files.length) return;
             try {
               const ix = Number(inp.dataset.colFile);
-              const url = await resizeImageFile(f, 760, 0.80);
-              draftColors[ix].image = url;
-              if (!draftImages.includes(url)) {
-                draftImages.push(url);
-                renderDraftGallery();
+              const colList = ensureColorImages(draftColors[ix], draftImages[0]);
+              let added = 0;
+              for (const f of files) {
+                const url = await resizeImageFile(f, 760, 0.80);
+                colList.push(url);
+                added++;
               }
+              draftColors[ix].images = colList;
+              draftColors[ix].image = colList[0];
               renderDraftColors();
-              showToast('Renk fotoğrafı yüklendi.');
+              showToast(added === 1 ? 'Bu renge 1 fotoğraf eklendi.' : `Bu renge ${added} fotoğraf eklendi.`);
             } catch {
               showToast('Fotoğraf yüklenemedi.');
             }
+          }));
+
+          wrap.querySelectorAll('[data-col-subdel]').forEach((b) => b.addEventListener('click', () => {
+            const [ci, ui] = b.dataset.colSubdel.split(':').map(Number);
+            const colList = ensureColorImages(draftColors[ci], draftImages[0]);
+            if (colList.length <= 1) return;
+            colList.splice(ui, 1);
+            draftColors[ci].images = colList;
+            draftColors[ci].image = colList[0];
+            renderDraftColors();
           }));
 
           wrap.querySelectorAll('[data-col-del]').forEach((b) => b.addEventListener('click', () => {
@@ -1693,7 +1734,7 @@
           <button type="button" class="ed-mini" id="edProdBack" style="margin-bottom:14px;">← Ürün Listesine Dön</button>
           <form id="edProdForm">
             <div class="ed-input-row" style="margin-bottom:14px;">
-              <label>Ürün Fotoğrafları (Birden fazla seçebilirsin)</label>
+              <label>Ürün Fotoğrafları (Varsayılan / İlk Renk)</label>
               <div class="ed-gal-grid" id="edProdGallery"></div>
               <label class="ed-file-btn" style="display:inline-flex;margin-top:8px;">+ Fotoğraf Ekle (Çoklu)<input type="file" id="edProdFile" accept="image/*" multiple /></label>
             </div>
@@ -1713,10 +1754,10 @@
             <div class="ed-input-row"><label>1 Seri Adedi</label><input type="number" id="epPack" min="1" max="24" value="${prod.packSize}" /></div>
             <div class="ed-input-row"><label>Bedenler (virgülle)</label><input type="text" id="epSizes" value="${esc((prod.sizes || []).join(', '))}" /></div>
             <div class="ed-input-row">
-              <label>Renk Seçenekleri &amp; Fotoğrafları (Her renge ayrı fotoğraf yükle)</label>
+              <label>Renkler &amp; Her Rengin Kendi Fotoğrafları (📷 ile o renge çoklu foto ekle)</label>
               <div class="ed-col-list" id="edColorsList"></div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-                <label class="ed-file-btn" style="display:inline-flex;">+ Renk Fotoğrafı Ekle (Çoklu)<input type="file" id="edAddColorFiles" accept="image/*" multiple /></label>
+                <label class="ed-file-btn" style="display:inline-flex;">+ Yeni Renk Ekle (Çoklu)<input type="file" id="edAddColorFiles" accept="image/*" multiple /></label>
                 <button type="button" class="ed-mini" id="edAddColorBtn">+ Boş Renk Satırı</button>
               </div>
             </div>
@@ -1745,14 +1786,13 @@
                 en: '',
                 ru: '',
                 hex: '#444444',
-                image: url
+                image: url,
+                images: [url]
               });
-              if (!draftImages.includes(url)) draftImages.push(url);
               added++;
             }
-            renderDraftGallery();
             renderDraftColors();
-            showToast(added === 1 ? '1 renk fotoğrafı eklendi.' : `${added} renk fotoğrafı eklendi.`);
+            showToast(added === 1 ? '1 yeni renk eklendi.' : `${added} yeni renk eklendi.`);
           } catch {
             showToast('Fotoğraf yüklenemedi.');
           }
@@ -1797,27 +1837,29 @@
           const fabRu = document.getElementById('epFabricRu').value.trim() || fabEn;
           const primaryImg = draftImages[0] || prod.image;
           const validColors = draftColors
-            .filter((col) => col && (col.image || (col.tr || '').trim().length > 0))
+            .filter((col) => col && (col.image || (Array.isArray(col.images) && col.images.length) || (col.tr || '').trim().length > 0))
             .map((col, i) => {
               const n = (col.tr || '').trim();
               const d = n ? colorDict[n.toLowerCase()] : null;
+              const colImgs = ensureColorImages(col, primaryImg);
               return {
                 key: col.key || `c${i}_${n.toLowerCase().replace(/[^a-z0-9]/g, '') || i}`,
                 tr: n,
                 en: (col.en && col.en.trim()) ? col.en.trim() : (d ? d.en : n),
                 ru: (col.ru && col.ru.trim()) ? col.ru.trim() : (d ? d.ru : n),
                 hex: col.hex || (d ? d.hex : '#444444'),
-                image: col.image || primaryImg
+                image: colImgs[0] || primaryImg,
+                images: colImgs.slice()
               };
             });
-          const colors = validColors.length ? validColors : [{ key: 'default', tr: '', en: '', ru: '', hex: '#181818', image: primaryImg }];
+          const colors = validColors.length ? validColors : [{ key: 'default', tr: '', en: '', ru: '', hex: '#181818', image: primaryImg, images: draftImages.slice() }];
           const item = {
             id: prod.id, sku: document.getElementById('epSku').value.trim().toUpperCase(),
             category: document.getElementById('epCat').value, isNew: document.getElementById('epIsNew').checked,
             packSize: Math.max(1, Number(document.getElementById('epPack').value) || 4),
             sizes: document.getElementById('epSizes').value.split(',').map((s) => s.trim()).filter(Boolean),
-            image: primaryImg,
-            images: draftImages.slice(),
+            image: colors[0].image || primaryImg,
+            images: colors[0].images.slice(),
             title: { tr: nameTr, en: nameEn, ru: nameRu },
             fabric: { tr: fabTr, en: fabEn, ru: fabRu },
             colors
@@ -2061,19 +2103,24 @@
         const prod = state.products.find((x) => x.id === prodInp.dataset.directProdImg);
         if (!prod) return;
         const files = Array.from(prodInp.files);
-        const list = ensureProductImages(prod);
+        if (!Array.isArray(prod.colors) || !prod.colors.length) {
+          prod.colors = [{ key: 'default', tr: '', en: '', ru: '', hex: '#181818', image: prod.image, images: ensureProductImages(prod) }];
+        }
+        const savedKey = state.cardColorMap[prod.id];
+        const targetCol = prod.colors.find((c) => c.key === savedKey) || prod.colors[0];
+        const colList = ensureColorImages(targetCol, prod.image);
         let added = 0;
         for (const f of files) {
           const dataUrl = await resizeImageFile(f, 760, 0.80);
-          list.push(dataUrl);
+          colList.push(dataUrl);
           added++;
         }
-        prod.images = list;
-        prod.image = list[0];
-        if (Array.isArray(prod.colors) && prod.colors.length === 1) prod.colors[0].image = list[0];
+        targetCol.images = colList;
+        targetCol.image = colList[0];
+        if (prod.colors[0] && prod.colors[0].key === targetCol.key) prod.image = colList[0];
         saveAll();
         refreshActiveView();
-        showToast(added === 1 ? '1 fotoğraf eklendi.' : `${added} fotoğraf eklendi.`);
+        showToast(added === 1 ? 'Bu renge 1 fotoğraf eklendi.' : `Bu renge ${added} fotoğraf eklendi.`);
       } catch {
         showToast('Fotoğraf yüklenemedi.');
       }
