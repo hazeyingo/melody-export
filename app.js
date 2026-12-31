@@ -1027,7 +1027,7 @@
           ${renderColorThumbRow(p, selColObj ? selColObj.key : '', 'card')}
           <div class="t-card__info">
             <div class="t-card__title">${esc(loc(p.title))}</div>
-            <div class="t-card__meta">${esc(p.sku)} · 1 ${esc(t('pack'))} (${p.packSize} ${esc(t('pcs'))})</div>
+            <div class="t-card__meta">1 ${esc(t('pack'))} (${p.packSize} ${esc(t('pcs'))})</div>
             <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="t-card__wa-btn" data-wa-btn>
               ${WA_ICON_SVG}
               <span>${esc(t('waMessageBtn'))}</span>
@@ -1088,7 +1088,7 @@
     const isFav = state.favorites.includes(p.id);
     const prodWaUrl = getProductWaUrl(p, selCol);
 
-    document.getElementById('pdpTopSku').textContent = p.sku;
+    document.getElementById('pdpTopSku').textContent = '';
     document.getElementById('pdpLayout').innerHTML = `
       <div class="pdp-gallery">
         <div class="pdp-carousel-wrap">
@@ -1120,14 +1120,9 @@
           </label>
           <button type="button" class="onpage-pdp-editbtn" id="pdpDirectEditBtn">✎ Bilgileri Düzenle</button>
         </div>
-        <a href="${prodWaUrl}" target="_blank" rel="noopener noreferrer" class="pdp-photo-wa-btn" data-wa-btn>
-          ${WA_ICON_SVG}
-          <span>${esc(t('waProductBtn'))}</span>
-        </a>
       </div>
       <div class="pdp-sidebar">
         <div>
-          <div class="pdp-sku">${esc(p.sku)}</div>
           <h1 class="pdp-title">${esc(loc(p.title))}</h1>
         </div>
 
@@ -2018,7 +2013,6 @@
         <div class="t-card__media"><img src="${p.image}" alt="${esc(loc(p.title))}" /></div>
         <div class="t-card__info">
           <div class="t-card__title">${esc(loc(p.title))}</div>
-          <div class="t-card__meta">${esc(p.sku)}</div>
           <a href="${getProductWaUrl(p)}" target="_blank" rel="noopener noreferrer" class="t-card__wa-btn" data-wa-btn>
             ${WA_ICON_SVG}
             <span>${esc(t('waMessageBtn'))}</span>
