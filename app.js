@@ -1096,19 +1096,6 @@
           ` : ''}
         </div>
         ${colors.length > 1 ? renderColorThumbRow(p, selCol.key, 'pdp') : ''}
-        ${hasMulti ? `
-          <div class="pdp-thumbs" id="pdpThumbs">
-            ${galleryImgs.map((src, idx) => `
-              <div class="pdp-thumb ${idx === 0 ? 'is-active' : ''}" data-slide-go="${idx}">
-                <img src="${src}" alt="${esc(loc(p.title))} ${idx + 1}" />
-                <div class="pdp-thumb__actions" data-editor-only>
-                  ${idx > 0 ? `<button type="button" class="pdp-thumb__act" data-pdp-img-cover="${idx}" title="Kapak yap">★</button>` : `<span class="pdp-thumb__cover">Kapak</span>`}
-                  <button type="button" class="pdp-thumb__act pdp-thumb__act--del" data-pdp-img-del="${idx}" title="Sil">✕</button>
-                </div>
-              </div>
-            `).join('')}
-          </div>
-        ` : ''}
         <div class="onpage-pdp-bar" data-editor-only>
           <label class="onpage-pdp-upload">
             📷 Fotoğraf Ekle (Çoklu)
@@ -1160,9 +1147,6 @@
       document.querySelectorAll('#pdpSlideDots [data-slide-go]').forEach((d) => {
         d.classList.toggle('is-active', Number(d.dataset.slideGo) === activeSlideIdx);
       });
-      document.querySelectorAll('#pdpThumbs .pdp-thumb').forEach((th) => {
-        th.classList.toggle('is-active', Number(th.dataset.slideGo) === activeSlideIdx);
-      });
     };
     const goToSlide = (idx) => {
       const target = Math.max(0, Math.min(galleryImgs.length - 1, idx));
@@ -1186,56 +1170,8 @@
     const nextBtn = document.getElementById('pdpNextBtn');
     if (prevBtn) prevBtn.addEventListener('click', () => goToSlide(activeSlideIdx - 1));
     if (nextBtn) nextBtn.addEventListener('click', () => goToSlide(activeSlideIdx + 1));
-    document.querySelectorAll('#pdpSlideDots [data-slide-go], #pdpThumbs [data-slide-go]').forEach((el) => {
-      el.addEventListener('click', (e) => {
-        if (e.target.closest('[data-pdp-img-del]') || e.target.closest('[data-pdp-img-cover]')) return;
-        goToSlide(Number(el.dataset.slideGo));
-      });
-    });
-
-    document.querySelectorAll('[data-pdp-img-del]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const delIdx = Number(btn.dataset.pdpImgDel);
-        const list = ensureProductImages(p);
-        if (list.length <= 1) {
-          showToast('En az 1 fotoğraf kalmalı.');
-          return;
-        }
-        const removedUrl = list[delIdx];
-        list.splice(delIdx, 1);
-        p.images = list;
-        p.image = list[0];
-        if (Array.isArray(p.colors)) {
-          p.colors.forEach((cObj) => {
-            if (cObj.image === removedUrl) cObj.image = list[0];
-          });
-        }
-        saveAll();
-        renderProductPage();
-        showToast('Fotoğraf silindi.');
-      });
-    });
-
-    document.querySelectorAll('[data-pdp-img-cover]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const covIdx = Number(btn.dataset.pdpImgCover);
-        const list = ensureProductImages(p);
-        if (covIdx <= 0 || covIdx >= list.length) return;
-        const [picked] = list.splice(covIdx, 1);
-        list.unshift(picked);
-        p.images = list;
-        p.image = picked;
-        if (Array.isArray(p.colors)) {
-          p.colors.forEach((cObj) => {
-            if (cObj.key === selCol.key || p.colors.length === 1) cObj.image = picked;
-          });
-        }
-        saveAll();
-        renderProductPage();
-        showToast('Kapak fotoğrafı güncellendi.');
-      });
+    document.querySelectorAll('#pdpSlideDots [data-slide-go]').forEach((el) => {
+      el.addEventListener('click', () => goToSlide(Number(el.dataset.slideGo)));
     });
 
     document.querySelectorAll('[data-pdp-col]').forEach((b) => b.addEventListener('click', () => { state.pdpColorKey = b.dataset.pdpCol; renderProductPage(); }));
