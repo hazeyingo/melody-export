@@ -963,78 +963,85 @@
     document.getElementById('footerColSocial').innerHTML = socialCol.join('');
   }
 
+  function ensureHomeSections(cfg) {
+    if (!cfg) return [];
+    if (Array.isArray(cfg.homeSections) && cfg.homeSections.length) {
+      return cfg.homeSections;
+    }
+    const hb = cfg.homeBlocks || clone(DEFAULT_CONFIG.homeBlocks);
+    cfg.homeSections = [
+      {
+        id: 'hs-new',
+        cat: hb.heroLeftCat || 'new',
+        img: hb.heroLeftImg || './assets/peplum-set-khaki.jpg',
+        title: clone(hb.heroLeftTitle || { tr: 'Yeni Gelenler', en: 'New In', ru: 'Новинки' }),
+        link: clone(hb.heroLeftLink || { tr: 'Keşfet', en: 'Explore', ru: 'Смотреть' }),
+        visible: true
+      },
+      {
+        id: 'hs-tops',
+        cat: hb.heroRightCat || 'tops',
+        img: hb.heroRightImg || './assets/tee-black-chic.jpg',
+        title: clone(hb.heroRightTitle || { tr: 'Üst Giyim', en: 'Tops', ru: 'Верх' }),
+        link: clone(hb.heroRightLink || { tr: 'Keşfet', en: 'Explore', ru: 'Смотреть' }),
+        visible: true
+      },
+      {
+        id: 'hs-dresses',
+        cat: hb.center1Cat || 'dresses',
+        img: hb.center1Img || './assets/dress-ecru.jpg',
+        title: clone(hb.center1Title || { tr: 'Elbise', en: 'Dresses', ru: 'Платья' }),
+        link: clone(hb.center1Sub || { tr: 'Keşfet', en: 'Explore', ru: 'Смотреть' }),
+        visible: true
+      },
+      {
+        id: 'hs-bottoms',
+        cat: hb.midLeftCat || 'bottoms',
+        img: hb.midLeftImg || './assets/trousers-stone.jpg',
+        title: clone(hb.midLeftTitle || { tr: 'Alt Giyim', en: 'Bottoms', ru: 'Низ' }),
+        link: clone(hb.midLeftLink || { tr: 'Keşfet', en: 'Explore', ru: 'Смотреть' }),
+        visible: true
+      }
+    ];
+    return cfg.homeSections;
+  }
+
   function renderHome() {
-    const hb = state.config.homeBlocks;
-    const uploadBadge = (imgKey) => `
-      <label class="onpage-photo-badge" data-editor-only data-stop-route>
-        📷 Fotoğraf Yükle
-        <input type="file" accept="image/*" data-direct-hb-img="${imgKey}" />
-      </label>
-    `;
+    const stack = document.getElementById('homeSectionsStack');
+    if (!stack) return;
+    const allSections = ensureHomeSections(state.config);
+    const visible = allSections.filter((s) => s && s.visible !== false);
 
-    document.getElementById('homeSplitTop').innerHTML = `
-      <div role="button" tabindex="0" class="toteme-split__tile" data-route-cat="${esc(hb.heroLeftCat)}">
-        <img src="${hb.heroLeftImg}" alt="${esc(loc(hb.heroLeftTitle))}" />
-        ${uploadBadge('heroLeftImg')}
-        <div class="toteme-split__veil"></div>
-        <div class="toteme-split__caption">
-          <h2 class="toteme-split__title">${esc(loc(hb.heroLeftTitle))}</h2>
-          <span class="toteme-split__link">${esc(loc(hb.heroLeftLink))}</span>
+    if (!visible.length) {
+      stack.innerHTML = `
+        <div class="home-empty-state">
+          <p>Ana sayfada görünür bölüm yok.</p>
+          <button type="button" class="t-btn" data-editor-only id="homeEmptyAddBtn">+ Bölüm Ekle</button>
         </div>
-      </div>
-      <div role="button" tabindex="0" class="toteme-split__tile" data-route-cat="${esc(hb.heroRightCat)}">
-        <img src="${hb.heroRightImg}" alt="${esc(loc(hb.heroRightTitle))}" />
-        ${uploadBadge('heroRightImg')}
-        <div class="toteme-split__veil"></div>
-        <div class="toteme-split__caption">
-          <h2 class="toteme-split__title">${esc(loc(hb.heroRightTitle))}</h2>
-          <span class="toteme-split__link">${esc(loc(hb.heroRightLink))}</span>
-        </div>
-      </div>
-    `;
+      `;
+      const addBtn = document.getElementById('homeEmptyAddBtn');
+      if (addBtn) addBtn.addEventListener('click', () => openEditor('home'));
+      return;
+    }
 
-    document.getElementById('homeCentered1').innerHTML = `
-      <div role="button" tabindex="0" class="toteme-centered-card" data-route-cat="${esc(hb.center1Cat)}">
-        <div class="toteme-centered-card__frame">
-          <img src="${hb.center1Img}" alt="${esc(loc(hb.center1Title))}" />
-          ${uploadBadge('center1Img')}
+    stack.innerHTML = visible.map((sec, idx) => `
+      <section class="toteme-full-hero" role="button" tabindex="0" data-route-cat="${esc(sec.cat)}">
+        <img src="${sec.img}" alt="${esc(loc(sec.title))}" />
+        <div class="onpage-reorder-bar onpage-reorder-bar--hero" data-editor-only data-stop-route>
+          <button type="button" class="onpage-reorder-btn" data-hs-move="${esc(sec.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Yukarı taşı" aria-label="Yukarı taşı">↑</button>
+          <button type="button" class="onpage-reorder-btn" data-hs-move="${esc(sec.id)}" data-move-dir="1" ${idx === visible.length - 1 ? 'disabled' : ''} title="Aşağı taşı" aria-label="Aşağı taşı">↓</button>
         </div>
-        <h3 class="toteme-centered-card__title">${esc(loc(hb.center1Title))}</h3>
-        <span class="toteme-centered-card__sub">${esc(loc(hb.center1Sub))}</span>
-      </div>
-    `;
-
-    document.getElementById('homeSplitMid').innerHTML = `
-      <div role="button" tabindex="0" class="toteme-split__tile" data-route-cat="${esc(hb.midLeftCat)}">
-        <img src="${hb.midLeftImg}" alt="${esc(loc(hb.midLeftTitle))}" />
-        ${uploadBadge('midLeftImg')}
+        <label class="onpage-photo-badge onpage-photo-badge--hero" data-editor-only data-stop-route>
+          📷 Fotoğraf Yükle
+          <input type="file" accept="image/*" data-direct-hs-img="${esc(sec.id)}" />
+        </label>
         <div class="toteme-split__veil"></div>
-        <div class="toteme-split__caption">
-          <h2 class="toteme-split__title">${esc(loc(hb.midLeftTitle))}</h2>
-          <span class="toteme-split__link">${esc(loc(hb.midLeftLink))}</span>
+        <div class="toteme-split__caption toteme-full-hero__caption">
+          <h2 class="toteme-split__title toteme-full-hero__title">${esc(loc(sec.title))}</h2>
+          <span class="toteme-split__link">${esc(loc(sec.link))}</span>
         </div>
-      </div>
-      <div role="button" tabindex="0" class="toteme-split__tile" data-route-cat="${esc(hb.midRightCat)}">
-        <img src="${hb.midRightImg}" alt="${esc(loc(hb.midRightTitle))}" />
-        ${uploadBadge('midRightImg')}
-        <div class="toteme-split__veil"></div>
-        <div class="toteme-split__caption">
-          <h2 class="toteme-split__title">${esc(loc(hb.midRightTitle))}</h2>
-          <span class="toteme-split__link">${esc(loc(hb.midRightLink))}</span>
-        </div>
-      </div>
-    `;
-
-    document.getElementById('homeCentered2').innerHTML = `
-      <div role="button" tabindex="0" class="toteme-centered-card" data-route-cat="${esc(hb.center2Cat)}">
-        <div class="toteme-centered-card__frame">
-          <img src="${hb.center2Img}" alt="${esc(loc(hb.center2Title))}" />
-          ${uploadBadge('center2Img')}
-        </div>
-        <h3 class="toteme-centered-card__title">${esc(loc(hb.center2Title))}</h3>
-        <span class="toteme-centered-card__sub">${esc(loc(hb.center2Sub))}</span>
-      </div>
-    `;
+      </section>
+    `).join('');
   }
 
   function getCategoryProducts() {
@@ -1490,16 +1497,9 @@
     const hb = c.homeBlocks;
     if (!c.uiTexts) c.uiTexts = { tr: {}, en: {}, ru: {} };
 
-    /* -------- TAB 1: ANA SAYFA (LOGO, GÖRSELLER, BAŞLIKLAR & ALT YAZILAR) -------- */
+    /* -------- TAB 1: ANA SAYFA (LOGO, DİNAMİK BÖLÜMLER: EKLE, SİL, GİZLE, SIRALA) -------- */
     if (state.editorTab === 'home') {
-      const blocks = [
-        { k: 'heroLeft', label: 'Üst Sol Vitrin Görseli', tKey: 'heroLeftTitle', sKey: 'heroLeftLink', iKey: 'heroLeftImg', cKey: 'heroLeftCat' },
-        { k: 'heroRight', label: 'Üst Sağ Vitrin Görseli', tKey: 'heroRightTitle', sKey: 'heroRightLink', iKey: 'heroRightImg', cKey: 'heroRightCat' },
-        { k: 'center1', label: 'Orta Tekli Görsel 1', tKey: 'center1Title', sKey: 'center1Sub', iKey: 'center1Img', cKey: 'center1Cat' },
-        { k: 'midLeft', label: 'Alt Sol Vitrin Görseli', tKey: 'midLeftTitle', sKey: 'midLeftLink', iKey: 'midLeftImg', cKey: 'midLeftCat' },
-        { k: 'midRight', label: 'Alt Sağ Vitrin Görseli', tKey: 'midRightTitle', sKey: 'midRightLink', iKey: 'midRightImg', cKey: 'midRightCat' },
-        { k: 'center2', label: 'Orta Tekli Görsel 2', tKey: 'center2Title', sKey: 'center2Sub', iKey: 'center2Img', cKey: 'center2Cat' }
-      ];
+      const sections = ensureHomeSections(c);
 
       body.innerHTML = `
         <div class="ed-section">
@@ -1512,30 +1512,41 @@
             ${c.logoDataUrl ? `<button type="button" class="ed-mini" id="edRmLogo">Kaldır</button>` : ''}
           </div>
         </div>
-        ${blocks.map((b) => `
-          <div class="ed-section">
-            <div class="ed-section__title">${b.label}</div>
-            <div class="ed-upload" style="margin-bottom:10px;">
-              <img src="${hb[b.iKey]}" class="ed-thumb" />
-              <label class="ed-file-btn">Fotoğraf Yükle / Değiştir<input type="file" data-hb-img="${b.iKey}" accept="image/*" /></label>
+        <div style="margin-bottom:14px;">
+          <button type="button" class="t-btn" id="edAddSectionBtn">+ Yeni Bölüm Ekle</button>
+        </div>
+        ${sections.map((sec, idx) => `
+          <div class="ed-section ${sec.visible === false ? 'ed-section--hidden' : ''}">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+              <div class="ed-section__title" style="margin:0;">${idx + 1}. ${esc((sec.title && sec.title.tr) || 'Bölüm')}${sec.visible === false ? ' (Gizli)' : ''}</div>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                <button type="button" class="ed-mini" data-ed-hs-move="${idx}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Yukarı taşı">↑</button>
+                <button type="button" class="ed-mini" data-ed-hs-move="${idx}" data-move-dir="1" ${idx === sections.length - 1 ? 'disabled' : ''} title="Aşağı taşı">↓</button>
+                <button type="button" class="ed-mini" data-ed-hs-toggle="${idx}">${sec.visible === false ? 'Göster' : 'Gizle'}</button>
+                <button type="button" class="ed-mini" data-ed-hs-del="${idx}">Sil</button>
+              </div>
             </div>
-            <div class="ed-input-row"><label>Görsel Başlığı (TR / EN / RU)</label>
+            <div class="ed-upload" style="margin-bottom:10px;">
+              <img src="${sec.img}" class="ed-thumb" />
+              <label class="ed-file-btn">Fotoğraf Yükle / Değiştir<input type="file" data-hs-img="${idx}" accept="image/*" /></label>
+            </div>
+            <div class="ed-input-row"><label>Başlık (TR / EN / RU)</label>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">
-                <input type="text" placeholder="TR" data-hb-lang="tr" data-hb-key="${b.tKey}" value="${esc((hb[b.tKey] && hb[b.tKey].tr) || '')}" />
-                <input type="text" placeholder="EN" data-hb-lang="en" data-hb-key="${b.tKey}" value="${esc((hb[b.tKey] && hb[b.tKey].en) || '')}" />
-                <input type="text" placeholder="RU" data-hb-lang="ru" data-hb-key="${b.tKey}" value="${esc((hb[b.tKey] && hb[b.tKey].ru) || '')}" />
+                <input type="text" placeholder="TR" data-hs-idx="${idx}" data-hs-field="title" data-hs-lang="tr" value="${esc((sec.title && sec.title.tr) || '')}" />
+                <input type="text" placeholder="EN" data-hs-idx="${idx}" data-hs-field="title" data-hs-lang="en" value="${esc((sec.title && sec.title.en) || '')}" />
+                <input type="text" placeholder="RU" data-hs-idx="${idx}" data-hs-field="title" data-hs-lang="ru" value="${esc((sec.title && sec.title.ru) || '')}" />
               </div>
             </div>
             <div class="ed-input-row"><label>Alt Yazı / Buton (TR / EN / RU)</label>
               <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;">
-                <input type="text" placeholder="TR" data-hb-lang="tr" data-hb-key="${b.sKey}" value="${esc((hb[b.sKey] && hb[b.sKey].tr) || '')}" />
-                <input type="text" placeholder="EN" data-hb-lang="en" data-hb-key="${b.sKey}" value="${esc((hb[b.sKey] && hb[b.sKey].en) || '')}" />
-                <input type="text" placeholder="RU" data-hb-lang="ru" data-hb-key="${b.sKey}" value="${esc((hb[b.sKey] && hb[b.sKey].ru) || '')}" />
+                <input type="text" placeholder="TR" data-hs-idx="${idx}" data-hs-field="link" data-hs-lang="tr" value="${esc((sec.link && sec.link.tr) || '')}" />
+                <input type="text" placeholder="EN" data-hs-idx="${idx}" data-hs-field="link" data-hs-lang="en" value="${esc((sec.link && sec.link.en) || '')}" />
+                <input type="text" placeholder="RU" data-hs-idx="${idx}" data-hs-field="link" data-hs-lang="ru" value="${esc((sec.link && sec.link.ru) || '')}" />
               </div>
             </div>
             <div class="ed-input-row"><label>Tıklanınca Açılacak Kategori</label>
-              <select data-hb-cat="${b.cKey}">
-                ${state.categories.map((cat) => `<option value="${esc(cat.slug)}" ${hb[b.cKey] === cat.slug ? 'selected' : ''}>${esc(cat.tr)}</option>`).join('')}
+              <select data-hs-cat="${idx}">
+                ${state.categories.map((cat) => `<option value="${esc(cat.slug)}" ${sec.cat === cat.slug ? 'selected' : ''}>${esc(cat.tr)}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -1552,19 +1563,75 @@
       const rml = document.getElementById('edRmLogo');
       if (rml) rml.addEventListener('click', () => { c.logoDataUrl = ''; saveAll(); renderBrandAndChrome(); renderEditor(); });
 
-      body.querySelectorAll('[data-hb-key]').forEach((inp) => inp.addEventListener('input', () => {
-        if (!hb[inp.dataset.hbKey] || typeof hb[inp.dataset.hbKey] !== 'object') hb[inp.dataset.hbKey] = { tr: '', en: '', ru: '' };
-        hb[inp.dataset.hbKey][inp.dataset.hbLang] = inp.value;
-        saveAll(); renderHome();
-      }));
-      body.querySelectorAll('[data-hb-cat]').forEach((sel) => sel.addEventListener('change', () => {
-        hb[sel.dataset.hbCat] = sel.value;
-        saveAll(); renderHome();
-      }));
-      body.querySelectorAll('[data-hb-img]').forEach((inp) => inp.addEventListener('change', async () => {
-        if (!inp.files[0]) return;
-        hb[inp.dataset.hbImg] = await resizeImageFile(inp.files[0], 1000, 0.82);
+      document.getElementById('edAddSectionBtn').addEventListener('click', () => {
+        const firstCat = (state.categories[0] && state.categories[0].slug) || 'new';
+        sections.push({
+          id: 'hs-' + Date.now(),
+          cat: firstCat,
+          img: (state.products[0] && state.products[0].image) || './assets/hero-campaign.jpg',
+          title: { tr: 'Yeni Bölüm', en: 'New Section', ru: 'Новый раздел' },
+          link: { tr: 'Keşfet', en: 'Explore', ru: 'Смотреть' },
+          visible: true
+        });
         saveAll(); renderHome(); renderEditor();
+        showToast('Yeni bölüm eklendi.');
+      });
+
+      body.querySelectorAll('[data-ed-hs-move]').forEach((b) => b.addEventListener('click', () => {
+        const idx = Number(b.dataset.edHsMove);
+        const dir = Number(b.dataset.moveDir);
+        const target = idx + dir;
+        if (target < 0 || target >= sections.length) return;
+        const tmp = sections[idx];
+        sections[idx] = sections[target];
+        sections[target] = tmp;
+        saveAll(); renderHome(); renderEditor();
+      }));
+
+      body.querySelectorAll('[data-ed-hs-toggle]').forEach((b) => b.addEventListener('click', () => {
+        const idx = Number(b.dataset.edHsToggle);
+        sections[idx].visible = sections[idx].visible === false ? true : false;
+        saveAll(); renderHome(); renderEditor();
+      }));
+
+      body.querySelectorAll('[data-ed-hs-del]').forEach((b) => b.addEventListener('click', () => {
+        const idx = Number(b.dataset.edHsDel);
+        if (sections.length <= 1) {
+          showToast('En az 1 bölüm kalmalı.');
+          return;
+        }
+        sections.splice(idx, 1);
+        saveAll(); renderHome(); renderEditor();
+        showToast('Bölüm silindi.');
+      }));
+
+      body.querySelectorAll('[data-hs-field]').forEach((inp) => inp.addEventListener('input', () => {
+        const sec = sections[Number(inp.dataset.hsIdx)];
+        if (!sec) return;
+        const f = inp.dataset.hsField;
+        if (!sec[f] || typeof sec[f] !== 'object') sec[f] = { tr: '', en: '', ru: '' };
+        sec[f][inp.dataset.hsLang] = inp.value;
+        saveAll(); renderHome();
+      }));
+
+      body.querySelectorAll('[data-hs-cat]').forEach((sel) => sel.addEventListener('change', () => {
+        const sec = sections[Number(sel.dataset.hsCat)];
+        if (!sec) return;
+        sec.cat = sel.value;
+        saveAll(); renderHome();
+      }));
+
+      body.querySelectorAll('[data-hs-img]').forEach((inp) => inp.addEventListener('change', async () => {
+        if (!inp.files || !inp.files[0]) return;
+        try {
+          const sec = sections[Number(inp.dataset.hsImg)];
+          if (!sec) return;
+          sec.img = await resizeImageFile(inp.files[0], 960, 0.78);
+          saveAll(); renderHome(); renderEditor();
+          showToast('Ana sayfa fotoğrafı güncellendi.');
+        } catch {
+          showToast('Fotoğraf yüklenemedi.');
+        }
       }));
       return;
     }
@@ -2212,6 +2279,22 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeLangDropdowns(); closeMegaMenu(); closeAllDrawers(); } });
 
   document.body.addEventListener('change', async (e) => {
+    const hsInp = e.target.closest('[data-direct-hs-img]');
+    if (hsInp && hsInp.files && hsInp.files[0]) {
+      try {
+        const sections = ensureHomeSections(state.config);
+        const sec = sections.find((s) => s.id === hsInp.dataset.directHsImg);
+        if (!sec) return;
+        sec.img = await resizeImageFile(hsInp.files[0], 960, 0.78);
+        saveAll();
+        renderHome();
+        showToast('Ana sayfa fotoğrafı güncellendi.');
+      } catch {
+        showToast('Fotoğraf yüklenemedi.');
+      }
+      return;
+    }
+
     const hbInp = e.target.closest('[data-direct-hb-img]');
     if (hbInp && hbInp.files && hbInp.files[0]) {
       try {
@@ -2257,6 +2340,31 @@
   });
 
   document.body.addEventListener('click', (e) => {
+    const hsMoveBtn = e.target.closest('[data-hs-move]');
+    if (hsMoveBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const sid = hsMoveBtn.dataset.hsMove;
+      const dir = Number(hsMoveBtn.dataset.moveDir);
+      const sections = ensureHomeSections(state.config);
+      const visible = sections.filter((s) => s && s.visible !== false);
+      const vIdx = visible.findIndex((s) => s.id === sid);
+      const nIdx = vIdx + dir;
+      if (vIdx >= 0 && nIdx >= 0 && nIdx < visible.length) {
+        const fromIdx = sections.findIndex((s) => s.id === visible[vIdx].id);
+        const toIdx = sections.findIndex((s) => s.id === visible[nIdx].id);
+        if (fromIdx >= 0 && toIdx >= 0) {
+          const tmp = sections[fromIdx];
+          sections[fromIdx] = sections[toIdx];
+          sections[toIdx] = tmp;
+          saveAll();
+          renderHome();
+          showToast('Ana sayfa sırası güncellendi.');
+        }
+      }
+      return;
+    }
+
     const cardMoveBtn = e.target.closest('[data-card-move]');
     if (cardMoveBtn) {
       e.preventDefault();

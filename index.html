@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <script>
@@ -91,19 +91,9 @@
     </div>
   </div>
 
-  <!-- ==================== VIEW 1: HOMEPAGE (EXACT TOTEME) ==================== -->
+  <!-- ==================== VIEW 1: HOMEPAGE (DYNAMIC FULL-SCREEN STACK) ==================== -->
   <main id="page-home" class="page-view is-active">
-    <!-- Section 1: Full-Bleed 2-Column Split Hero (0px gap) -->
-    <section class="toteme-split" id="homeSplitTop"></section>
-
-    <!-- Section 2: Centered Single Portrait on Pure White -->
-    <section class="toteme-centered-block" id="homeCentered1"></section>
-
-    <!-- Section 3: Second Full-Bleed 2-Column Split -->
-    <section class="toteme-split" id="homeSplitMid"></section>
-
-    <!-- Section 4: Second Centered Single Portrait on Pure White -->
-    <section class="toteme-centered-block" id="homeCentered2"></section>
+    <div class="home-sections-stack" id="homeSectionsStack"></div>
   </main>
 
   <!-- ==================== VIEW 2: DEDICATED CATEGORY PAGE ==================== -->
@@ -288,6 +278,6 @@
 
   <script src="./media-engine.js?v=3"></script>
   <script id="melodySavedState" src="./saved-state.js?v=1"></script>
-  <script src="./app.js?v=11"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>
