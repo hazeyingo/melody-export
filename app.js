@@ -319,7 +319,9 @@
       savedItem: 'Kaydedildi',
       langSectionLabel: 'Dil',
       waMessageBtn: 'WhatsApp Mesaj',
-      waProductBtn: 'WhatsApp ile Bilgi Al'
+      waProductBtn: 'WhatsApp ile Bilgi Al',
+      moreColors: (n) => `+${n} Renk`,
+      hideColors: 'Gizle'
     },
     en: {
       navCategories: 'Categories',
@@ -361,7 +363,9 @@
       savedItem: 'Saved',
       langSectionLabel: 'Language',
       waMessageBtn: 'WhatsApp Message',
-      waProductBtn: 'Inquire on WhatsApp'
+      waProductBtn: 'Inquire on WhatsApp',
+      moreColors: (n) => `+${n} Colors`,
+      hideColors: 'Less'
     },
     ru: {
       navCategories: 'Категории',
@@ -403,7 +407,9 @@
       savedItem: 'Сохранено',
       langSectionLabel: 'Язык',
       waMessageBtn: 'Написать в WhatsApp',
-      waProductBtn: 'Узнать в WhatsApp'
+      waProductBtn: 'Узнать в WhatsApp',
+      moreColors: (n) => `+${n} цвет.`,
+      hideColors: 'Скрыть'
     }
   };
 
@@ -466,6 +472,8 @@
     filterColorKey: '',
     hoveredMegaSlug: (init.categories[0] && init.categories[0].slug) || 'new',
     pdpColorKey: '',
+    cardColorMap: {},
+    expandedColorsMap: {},
     editorTab: 'home',
     editingProductId: null
   };
@@ -551,6 +559,39 @@
       }
     }
     return base.length ? base : (p && p.image ? [p.image] : []);
+  }
+
+  function renderColorThumbRow(p, selectedKey, scope) {
+    const colors = Array.isArray(p && p.colors) ? p.colors : [];
+    if (colors.length <= 1) return '';
+    const mapKey = `${scope}:${p.id}`;
+    const isExpanded = !!state.expandedColorsMap[mapKey];
+    const maxVisible = isExpanded ? colors.length : 4;
+    const shown = colors.slice(0, maxVisible);
+    const remaining = colors.length - shown.length;
+    const labelMore = typeof t('moreColors') === 'function' ? t('moreColors')(remaining) : `+${remaining} Renk`;
+    const labelHide = t('hideColors') || 'Gizle';
+    return `
+      <div class="color-thumb-row ${scope === 'pdp' ? 'color-thumb-row--pdp' : ''}" data-color-row="${esc(mapKey)}" data-stop-route>
+        <div class="color-thumb-row__list">
+          ${shown.map((c) => {
+            const active = c.key === selectedKey;
+            const thumbSrc = c.image || p.image;
+            const dataAttr = scope === 'pdp'
+              ? `data-pdp-col="${esc(c.key)}"`
+              : `data-card-col="${esc(c.key)}" data-card-prod="${esc(p.id)}"`;
+            return `
+              <button type="button" class="color-thumb-btn ${active ? 'is-selected' : ''}" ${dataAttr} title="${esc(loc(c))}" aria-label="${esc(loc(c))}" aria-pressed="${active ? 'true' : 'false'}">
+                <img src="${thumbSrc}" alt="${esc(loc(c))}" loading="lazy" />
+              </button>
+            `;
+          }).join('')}
+        </div>
+        ${colors.length > 4 ? `
+          <button type="button" class="color-thumb-more" data-toggle-more-colors="${esc(mapKey)}">${esc(isExpanded ? labelHide : labelMore)}</button>
+        ` : ''}
+      </div>
+    `;
   }
 
   function saveAll() {
@@ -731,7 +772,9 @@
     const p = state.products.find((x) => x.id === productId);
     if (!p) return;
     state.route = { page: 'product', cat: p.category, q: '', productId };
-    state.pdpColorKey = (p.colors && p.colors[0]) ? p.colors[0].key : 'default';
+    const preferred = state.cardColorMap[productId];
+    const hasPref = preferred && (p.colors || []).some((c) => c.key === preferred);
+    state.pdpColorKey = hasPref ? preferred : ((p.colors && p.colors[0]) ? p.colors[0].key : 'default');
     try { history.replaceState(null, '', `#/urun/${productId}`); } catch {}
     renderProductPage();
     showPage('product');
@@ -952,22 +995,26 @@
     }
 
     grid.innerHTML = items.map((p) => {
-      const firstColObj = (p.colors && p.colors[0]) ? p.colors[0] : null;
-      const col0 = firstColObj ? loc(firstColObj) : '';
-      const waHref = getProductWaUrl(p, firstColObj);
+      const colors = Array.isArray(p.colors) ? p.colors : [];
+      const savedKey = state.cardColorMap[p.id];
+      const selColObj = colors.find((c) => c.key === savedKey) || colors[0] || null;
+      const colLabel = selColObj ? loc(selColObj) : '';
+      const waHref = getProductWaUrl(p, selColObj);
       const imgs = ensureProductImages(p);
+      const cardImg = (selColObj && selColObj.image) || imgs[0] || p.image;
       return `
         <article class="t-card" data-open-product="${esc(p.id)}">
           <div class="t-card__media">
-            <img src="${imgs[0] || p.image}" alt="${esc(loc(p.title))}" />
+            <img src="${cardImg}" alt="${esc(loc(p.title))}" />
             ${imgs.length > 1 ? `<span class="t-card__count">${imgs.length}</span>` : ''}
             <label class="onpage-photo-badge onpage-photo-badge--sm" data-editor-only data-stop-route>
               📷 Resim Ekle
               <input type="file" accept="image/*" multiple data-direct-prod-img="${esc(p.id)}" />
             </label>
           </div>
+          ${renderColorThumbRow(p, selColObj ? selColObj.key : '', 'card')}
           <div class="t-card__info">
-            <div class="t-card__title">${esc(loc(p.title))}${col0 ? ` · ${esc(col0.toLowerCase())}` : ''}</div>
+            <div class="t-card__title">${esc(loc(p.title))}${colLabel ? ` · ${esc(colLabel.toLowerCase())}` : ''}</div>
             <div class="t-card__meta">${esc(p.sku)} · 1 ${esc(t('pack'))} (${p.packSize} ${esc(t('pcs'))})</div>
             <a href="${waHref}" target="_blank" rel="noopener noreferrer" class="t-card__wa-btn" data-wa-btn>
               ${WA_ICON_SVG}
@@ -1080,12 +1127,19 @@
           <h1 class="pdp-title">${esc(loc(p.title))}</h1>
         </div>
 
-        <div>
-          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:10px;">${esc(loc(selCol))}</div>
-          <div class="pdp-swatches">
-            ${colors.map((c) => `<button type="button" class="pdp-swatch ${c.key === selCol.key ? 'is-selected' : ''}" style="background:${esc(c.hex)};" data-pdp-col="${esc(c.key)}" title="${esc(loc(c))}"></button>`).join('')}
+        ${colors.length > 1 ? `
+          <div>
+            <div style="font-size:11px;color:var(--ink-muted);margin-bottom:8px;">${esc(loc(selCol))}</div>
+            ${renderColorThumbRow(p, selCol.key, 'pdp')}
           </div>
-        </div>
+        ` : `
+          <div>
+            <div style="font-size:11px;color:var(--ink-muted);margin-bottom:10px;">${esc(loc(selCol))}</div>
+            <div class="pdp-swatches">
+              ${colors.map((c) => `<button type="button" class="pdp-swatch ${c.key === selCol.key ? 'is-selected' : ''}" style="background:${esc(c.hex)};" data-pdp-col="${esc(c.key)}" title="${esc(loc(c))}"></button>`).join('')}
+            </div>
+          </div>
+        `}
 
         <div>
           <div style="font-size:11px;color:var(--ink-muted);margin-bottom:10px;">${esc(t('sizesLabel'))} · 1 ${esc(t('pack'))} (${p.packSize} ${esc(t('pcs'))})</div>
@@ -1579,6 +1633,23 @@
           colors: [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: state.products[0]?.image || hb.heroLeftImg }]
         } : state.products.find((x) => x.id === state.editingProductId);
         let draftImages = isNew ? [prod.image] : ensureProductImages(clone(prod));
+        let draftColors = (Array.isArray(prod.colors) && prod.colors.length)
+          ? clone(prod.colors)
+          : [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: draftImages[0] }];
+        const colorDict = {
+          siyah: { en: 'Black', ru: 'Чёрный', hex: '#181818' },
+          beyaz: { en: 'White', ru: 'Белый', hex: '#F3F1EC' },
+          ekru: { en: 'Ecru', ru: 'Экрю', hex: '#DDD3C4' },
+          haki: { en: 'Khaki', ru: 'Хаки', hex: '#686A50' },
+          lacivert: { en: 'Navy', ru: 'Тёмно-синий', hex: '#232C3D' },
+          bordo: { en: 'Burgundy', ru: 'Бордовый', hex: '#63262F' },
+          camel: { en: 'Camel', ru: 'Кэмел', hex: '#B4916E' },
+          taş: { en: 'Stone', ru: 'Каменный беж', hex: '#C6BAA7' },
+          kırmızı: { en: 'Red', ru: 'Красный', hex: '#C41E22' },
+          gri: { en: 'Grey', ru: 'Серый', hex: '#5E6063' },
+          bej: { en: 'Beige', ru: 'Бежевый', hex: '#D6C8B4' }
+        };
+
         const renderDraftGallery = () => {
           const wrap = document.getElementById('edProdGallery');
           if (!wrap) return;
@@ -1610,6 +1681,59 @@
           }));
         };
 
+        const renderDraftColors = () => {
+          const wrap = document.getElementById('edColorsList');
+          if (!wrap) return;
+          wrap.innerHTML = draftColors.map((col, idx) => `
+            <div class="ed-col-row">
+              <img src="${col.image || draftImages[0]}" alt="${esc(col.tr || '')}" class="ed-col-thumb" />
+              <input type="text" class="ed-col-name" data-col-name="${idx}" value="${esc(col.tr || '')}" placeholder="Renk adı (ör. Kırmızı)" />
+              <label class="ed-mini ed-col-upload" title="Bu renk için fotoğraf yükle">
+                📷
+                <input type="file" accept="image/*" data-col-file="${idx}" style="display:none;" />
+              </label>
+              <button type="button" class="ed-mini" data-col-del="${idx}" title="Rengi sil">✕</button>
+            </div>
+          `).join('');
+
+          wrap.querySelectorAll('[data-col-name]').forEach((inp) => inp.addEventListener('input', () => {
+            const ix = Number(inp.dataset.colName);
+            const name = inp.value;
+            const d = colorDict[name.trim().toLowerCase()];
+            draftColors[ix].tr = name;
+            draftColors[ix].en = d ? d.en : name;
+            draftColors[ix].ru = d ? d.ru : name;
+            if (d) draftColors[ix].hex = d.hex;
+          }));
+
+          wrap.querySelectorAll('[data-col-file]').forEach((inp) => inp.addEventListener('change', async (e) => {
+            const f = e.target.files && e.target.files[0];
+            if (!f) return;
+            try {
+              const ix = Number(inp.dataset.colFile);
+              const url = await resizeImageFile(f, 760, 0.80);
+              draftColors[ix].image = url;
+              if (!draftImages.includes(url)) {
+                draftImages.push(url);
+                renderDraftGallery();
+              }
+              renderDraftColors();
+              showToast('Renk fotoğrafı yüklendi.');
+            } catch {
+              showToast('Fotoğraf yüklenemedi.');
+            }
+          }));
+
+          wrap.querySelectorAll('[data-col-del]').forEach((b) => b.addEventListener('click', () => {
+            if (draftColors.length <= 1) {
+              showToast('En az 1 renk kalmalı.');
+              return;
+            }
+            draftColors.splice(Number(b.dataset.colDel), 1);
+            renderDraftColors();
+          }));
+        };
+
         body.innerHTML = `
           <button type="button" class="ed-mini" id="edProdBack" style="margin-bottom:14px;">← Ürün Listesine Dön</button>
           <form id="edProdForm">
@@ -1633,7 +1757,11 @@
             </label>
             <div class="ed-input-row"><label>1 Seri Adedi</label><input type="number" id="epPack" min="1" max="24" value="${prod.packSize}" /></div>
             <div class="ed-input-row"><label>Bedenler (virgülle)</label><input type="text" id="epSizes" value="${esc((prod.sizes || []).join(', '))}" /></div>
-            <div class="ed-input-row"><label>Renkler (virgülle)</label><input type="text" id="epColors" value="${esc((prod.colors || []).map((x) => x.tr).join(', '))}" /></div>
+            <div class="ed-input-row">
+              <label>Renk Seçenekleri &amp; Fotoğrafları (Her renge ayrı fotoğraf yükle)</label>
+              <div class="ed-col-list" id="edColorsList"></div>
+              <button type="button" class="ed-mini" id="edAddColorBtn" style="margin-top:6px;">+ Renk Ekle</button>
+            </div>
             <div class="ed-input-row"><label>Kumaş Bilgisi (TR / EN / RU)</label>
               <div style="display:grid;grid-template-columns:1fr;gap:4px;">
                 <input type="text" id="epFabricTr" placeholder="Kumaş (TR)" value="${esc(prod.fabric.tr || '')}" />
@@ -1645,6 +1773,18 @@
           </form>
         `;
         renderDraftGallery();
+        renderDraftColors();
+        document.getElementById('edAddColorBtn').addEventListener('click', () => {
+          draftColors.push({
+            key: `c${Date.now()}_${draftColors.length}`,
+            tr: '',
+            en: '',
+            ru: '',
+            hex: '#444444',
+            image: draftImages[0] || prod.image
+          });
+          renderDraftColors();
+        });
         document.getElementById('edProdBack').addEventListener('click', () => { state.editingProductId = null; renderEditor(); });
         document.getElementById('edProdFile').addEventListener('change', async (e) => {
           const files = Array.from(e.target.files || []);
@@ -1671,29 +1811,22 @@
           const fabTr = document.getElementById('epFabricTr').value.trim() || '%100 Pamuk';
           const fabEn = document.getElementById('epFabricEn').value.trim() || fabTr;
           const fabRu = document.getElementById('epFabricRu').value.trim() || fabEn;
-          const colNames = document.getElementById('epColors').value.split(',').map((s) => s.trim()).filter(Boolean);
-          const colorDict = {
-            siyah: { en: 'Black', ru: 'Чёрный', hex: '#181818' },
-            beyaz: { en: 'White', ru: 'Белый', hex: '#F3F1EC' },
-            ekru: { en: 'Ecru', ru: 'Экрю', hex: '#DDD3C4' },
-            haki: { en: 'Khaki', ru: 'Хаки', hex: '#686A50' },
-            lacivert: { en: 'Navy', ru: 'Тёмно-синий', hex: '#232C3D' },
-            bordo: { en: 'Burgundy', ru: 'Бордовый', hex: '#63262F' },
-            camel: { en: 'Camel', ru: 'Кэмел', hex: '#B4916E' },
-            taş: { en: 'Stone', ru: 'Каменный беж', hex: '#C6BAA7' }
-          };
           const primaryImg = draftImages[0] || prod.image;
-          const colors = (colNames.length ? colNames : ['Siyah']).map((n, i) => {
-            const d = colorDict[n.toLowerCase()];
-            return {
-              key: `c${i}_${n.toLowerCase().replace(/[^a-z0-9]/g, '') || i}`,
-              tr: n,
-              en: d ? d.en : n,
-              ru: d ? d.ru : n,
-              hex: d ? d.hex : '#444444',
-              image: primaryImg
-            };
-          });
+          const validColors = draftColors
+            .filter((col) => (col.tr || '').trim().length > 0)
+            .map((col, i) => {
+              const n = col.tr.trim();
+              const d = colorDict[n.toLowerCase()];
+              return {
+                key: col.key || `c${i}_${n.toLowerCase().replace(/[^a-z0-9]/g, '') || i}`,
+                tr: n,
+                en: (col.en && col.en.trim()) ? col.en.trim() : (d ? d.en : n),
+                ru: (col.ru && col.ru.trim()) ? col.ru.trim() : (d ? d.ru : n),
+                hex: col.hex || (d ? d.hex : '#444444'),
+                image: col.image || primaryImg
+              };
+            });
+          const colors = validColors.length ? validColors : [{ key: 'black', tr: 'Siyah', en: 'Black', ru: 'Чёрный', hex: '#181818', image: primaryImg }];
           const item = {
             id: prod.id, sku: document.getElementById('epSku').value.trim().toUpperCase(),
             category: document.getElementById('epCat').value, isNew: document.getElementById('epIsNew').checked,
@@ -1964,6 +2097,45 @@
   });
 
   document.body.addEventListener('click', (e) => {
+    const moreColorsBtn = e.target.closest('[data-toggle-more-colors]');
+    if (moreColorsBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const mapKey = moreColorsBtn.dataset.toggleMoreColors;
+      state.expandedColorsMap[mapKey] = !state.expandedColorsMap[mapKey];
+      if (mapKey.startsWith('pdp:')) renderProductPage();
+      else renderCategoryPage();
+      return;
+    }
+
+    const cardColBtn = e.target.closest('[data-card-col]');
+    if (cardColBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const pid = cardColBtn.dataset.cardProd;
+      const ckey = cardColBtn.dataset.cardCol;
+      state.cardColorMap[pid] = ckey;
+      const prod = state.products.find((x) => x.id === pid);
+      const card = cardColBtn.closest('.t-card');
+      if (prod && card) {
+        const colObj = (prod.colors || []).find((c) => c.key === ckey) || prod.colors[0];
+        if (colObj) {
+          const imgEl = card.querySelector('.t-card__media img');
+          if (imgEl && (colObj.image || prod.image)) imgEl.src = colObj.image || prod.image;
+          const titleEl = card.querySelector('.t-card__title');
+          if (titleEl) titleEl.textContent = `${loc(prod.title)} · ${loc(colObj).toLowerCase()}`;
+          const waEl = card.querySelector('.t-card__wa-btn');
+          if (waEl) waEl.href = getProductWaUrl(prod, colObj);
+        }
+        card.querySelectorAll('.color-thumb-btn').forEach((b) => {
+          const active = b.dataset.cardCol === ckey;
+          b.classList.toggle('is-selected', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      }
+      return;
+    }
+
     if (e.target.closest('[data-stop-route]') || e.target.closest('.onpage-photo-badge') || e.target.closest('.onpage-pdp-bar')) {
       closeLangDropdowns();
       return;

@@ -1908,3 +1908,124 @@ body.is-published-site [data-editor-only] {
   }
 }
 
+/* ==================== COLOR VARIANT THUMBNAILS ==================== */
+.color-thumb-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.color-thumb-row--pdp {
+  padding-top: 0;
+  gap: 12px;
+}
+
+.color-thumb-row__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.color-thumb-btn {
+  width: 42px;
+  aspect-ratio: 3 / 4;
+  padding: 0;
+  background: #EAEAEA;
+  border: 1px solid transparent;
+  overflow: hidden;
+  cursor: pointer;
+  display: block;
+  flex-shrink: 0;
+  transition: border-color 140ms ease;
+}
+
+.color-thumb-row--pdp .color-thumb-btn {
+  width: 52px;
+}
+
+.color-thumb-btn:hover {
+  border-color: #999999;
+}
+
+.color-thumb-btn.is-selected {
+  border: 1px solid #000000;
+}
+
+.color-thumb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+  display: block;
+}
+
+.color-thumb-more {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: #000000;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.color-thumb-more:hover {
+  opacity: 0.65;
+}
+
+/* Editor per-color photo rows */
+.ed-col-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ed-col-row {
+  display: grid;
+  grid-template-columns: 36px 1fr auto auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.ed-col-thumb {
+  width: 36px;
+  height: 46px;
+  object-fit: cover;
+  object-position: center 15%;
+  background: #EAEAEA;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.ed-col-name {
+  min-width: 0;
+  width: 100%;
+}
+
+.ed-col-upload {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 768px) {
+  .color-thumb-btn {
+    width: 36px;
+  }
+  .color-thumb-row--pdp .color-thumb-btn {
+    width: 46px;
+  }
+  .color-thumb-row {
+    gap: 8px;
+    padding-top: 7px;
+  }
+}
+
+
