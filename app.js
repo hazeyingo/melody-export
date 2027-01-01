@@ -2066,6 +2066,8 @@
           };
           if (isNew) state.products.unshift(item);
           else { const ix = state.products.findIndex((x) => x.id === prod.id); if (ix >= 0) state.products[ix] = item; }
+          const wantPublishNow = e.currentTarget && e.currentTarget.dataset.publishNow === '1';
+          if (e.currentTarget) delete e.currentTarget.dataset.publishNow;
           state.editingProductId = null;
           saveAll();
           if (state.route.page === 'category' && selectedCat && state.route.cat !== 'new' && state.route.cat !== selectedCat) {
@@ -2075,7 +2077,11 @@
           }
           renderEditor();
           renderCloudBar();
-          showToast('Ürün kaydedildi.');
+          if (wantPublishNow && window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.isOwner()) {
+            window.__MELODY_CLOUD__.saveNow({ config: state.config, categories: state.categories, products: state.products });
+          } else {
+            showToast('Ürün kaydedildi.');
+          }
         });
         return;
       }
@@ -2165,7 +2171,7 @@
       body.innerHTML = `
         <div style="display:flex;flex-direction:column;gap:10px;">
           <p style="margin:0 0 6px;font-size:12px;color:var(--ink-muted);line-height:1.5;">
-            Üstten Google hesabınla giriş yaptığında yaptığın her değişiklik <strong>otomatik olarak canlıya kaydedilir</strong>. İstersen aşağıdan telefonuna güvenli bir yedek alabilirsin:
+            Üstten <strong>GitHub Bağla</strong> ile 1 kez bağlandıktan sonra alttaki <strong>Canlıya Kaydet</strong> butonuna basman yeterli — tamamen ücretsiz ve kotasızdır. İstersen aşağıdan telefonuna yedek alabilirsin:
           </p>
           <button type="button" class="t-btn t-btn--outline" id="exEditBtn">Düzenlenebilir HTML Yedek İndir</button>
           <button type="button" class="t-btn t-btn--outline" id="exCodeBtn">HTML Kodunu Göster / Kopyala</button>
@@ -2285,6 +2291,7 @@
   if (edCloudSave) edCloudSave.addEventListener('click', () => {
     const openProdForm = document.getElementById('edProdForm');
     if (openProdForm && state.editingProductId) {
+      openProdForm.dataset.publishNow = '1';
       if (typeof openProdForm.requestSubmit === 'function') openProdForm.requestSubmit();
       else openProdForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
       return;
@@ -2501,6 +2508,38 @@
 
   let cloudStateApplied = false;
 
+  function openTokenModal() {
+    const inp = document.getElementById('ghTokenInput');
+    const err = document.getElementById('ghTokenErr');
+    if (inp) inp.value = '';
+    if (err) { err.style.display = 'none'; err.textContent = ''; }
+    openDrawer('ghTokenModal');
+    if (inp) setTimeout(() => inp.focus(), 60);
+  }
+
+  const ghForm = document.getElementById('ghTokenForm');
+  if (ghForm) {
+    ghForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById('ghTokenInput');
+      const err = document.getElementById('ghTokenErr');
+      const btn = document.getElementById('ghTokenSubmitBtn');
+      const tok = inp ? inp.value.trim() : '';
+      if (!tok || !window.__MELODY_CLOUD__ || !window.__MELODY_CLOUD__.connectWithToken) return;
+      if (btn) { btn.disabled = true; btn.textContent = 'Kontrol ediliyor...'; }
+      if (err) err.style.display = 'none';
+      const res = await window.__MELODY_CLOUD__.connectWithToken(tok);
+      if (btn) { btn.disabled = false; btn.textContent = 'Bağlan ve Kaydet'; }
+      if (res && res.ok) {
+        closeAllDrawers();
+        openEditor(state.editorTab || 'home');
+      } else if (err) {
+        err.textContent = (res && res.error) || 'Bağlanamadı.';
+        err.style.display = 'block';
+      }
+    });
+  }
+
   function renderCloudBar(detail) {
     const bar = document.getElementById('edCloudBar');
     if (!bar) return;
@@ -2513,27 +2552,19 @@
     };
     const footBtn = document.getElementById('edQuickSaveCloudBtn');
     const isEditingForm = Boolean(state.editingProductId && document.getElementById('edProdForm'));
-    if (!info.user) {
+    if (!info.isOwner) {
       bar.innerHTML = `
-        <span class="ed-cloud-status"><span class="ed-cloud-dot"></span>Canlı kayıt için giriş yap</span>
-        <button type="button" class="ed-cloud-btn" id="edCloudSignInBtn">Google ile Giriş</button>
+        <span class="ed-cloud-status"><span class="ed-cloud-dot"></span>Kotasız canlı kayıt için bağlan</span>
+        <button type="button" class="ed-cloud-btn" id="edCloudSignInBtn">GitHub Bağla</button>
       `;
-      if (footBtn) footBtn.textContent = isEditingForm ? 'Ürünü Kaydet' : 'Google ile Giriş & Canlı Kayıt';
+      if (footBtn) footBtn.textContent = isEditingForm ? 'Ürünü Kaydet' : 'GitHub Bağla & Canlıya Kaydet';
       const b = document.getElementById('edCloudSignInBtn');
-      if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signIn());
-    } else if (!info.isOwner) {
-      bar.innerHTML = `
-        <span class="ed-cloud-status"><span class="ed-cloud-dot ed-cloud-dot--err"></span>Yetkisiz hesap</span>
-        <button type="button" class="ed-cloud-btn ed-cloud-btn--outline" id="edCloudSignOutBtn">Çıkış</button>
-      `;
-      if (footBtn) footBtn.textContent = 'Sadece yönetici kaydedebilir';
-      const b = document.getElementById('edCloudSignOutBtn');
-      if (b) b.addEventListener('click', () => window.__MELODY_CLOUD__ && window.__MELODY_CLOUD__.signOut());
+      if (b) b.addEventListener('click', openTokenModal);
     } else {
       const dotCls = info.syncState === 'saving'
         ? 'ed-cloud-dot--saving'
         : (info.syncState === 'error' ? 'ed-cloud-dot--err' : 'ed-cloud-dot--ok');
-      const statusTxt = info.syncMsg || 'Canlı Kayıt Aktif';
+      const statusTxt = info.syncMsg || 'GitHub Bağlı · Canlıya hazır';
       bar.innerHTML = `
         <span class="ed-cloud-status"><span class="ed-cloud-dot ${dotCls}"></span>${esc(statusTxt)}</span>
         <button type="button" class="ed-cloud-btn ed-cloud-btn--outline" id="edCloudSignOutBtn">Çıkış</button>
@@ -2557,26 +2588,26 @@
       categories: state.categories,
       products: state.products
     }),
-    applyRemoteState: (raw) => {
-      if (!raw || !raw.config || !Array.isArray(raw.products)) return;
-      cloudStateApplied = true;
-      const norm = normalizeStateObj(raw);
-      state.config = norm.config;
-      state.categories = norm.categories;
-      state.products = norm.products;
-      const syncSnap = {
-        config: state.config,
-        categories: state.categories,
-        products: state.products,
-        updatedAt: raw.updatedAt || Date.now()
-      };
-      safeSet(STORAGE_KEY, syncSnap);
-      idbSet(STORAGE_KEY, syncSnap);
-      refreshActiveView();
-      if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
-        if (!state.editingProductId) renderEditor();
-      }
-    },
+    openTokenModal,
     toast: showToast
   };
+
+  if (IS_EDIT_SESSION) {
+    const publishedAt = Number((window.__MELODY_SAVED_STATE__ && window.__MELODY_SAVED_STATE__.publishedAt) || 0);
+    idbGet(STORAGE_KEY).then((idbSaved) => {
+      if (cloudStateApplied) return;
+      if (idbSaved && idbSaved.config && Array.isArray(idbSaved.products)) {
+        const localAt = Number(idbSaved.updatedAt || 0);
+        if (publishedAt && (!localAt || localAt <= publishedAt)) return;
+        const norm = normalizeStateObj(idbSaved);
+        state.config = norm.config;
+        state.categories = norm.categories;
+        state.products = norm.products;
+        refreshActiveView();
+        if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
+          if (!state.editingProductId) renderEditor();
+        }
+      }
+    });
+  }
 })();
