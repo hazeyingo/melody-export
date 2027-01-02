@@ -2124,6 +2124,61 @@ body.is-published-site [data-editor-only] {
   cursor: default;
 }
 
+/* ==================== HIDDEN PRODUCT STATE (EDIT MODE ONLY) ==================== */
+.t-card.is-hidden-prod .t-card__media img {
+  opacity: 0.42;
+  filter: grayscale(35%);
+}
+
+.t-card.is-hidden-prod .t-card__info {
+  opacity: 0.62;
+}
+
+.t-card__hidden-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 6;
+  background: rgba(0, 0, 0, 0.86);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.onpage-hide-btn.is-hidden {
+  background: #000000;
+  color: #FFFFFF;
+  border-color: #000000;
+}
+
+.ed-prod-row.is-hidden-prod img {
+  opacity: 0.45;
+  filter: grayscale(35%);
+}
+
+.ed-hidden-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  background: #000000;
+  color: #FFFFFF;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+
+.ed-mini--dark {
+  background: #000000;
+  color: #FFFFFF;
+  border-color: #000000;
+}
+
 /* ==================== FULL-SCREEN VERTICAL HOMEPAGE SECTIONS ==================== */
 .home-sections-stack {
   display: flex;

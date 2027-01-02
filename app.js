@@ -425,6 +425,11 @@
     } catch { return false; }
   })();
 
+  const canSeeHiddenProducts = () => IS_EDIT_SESSION && !document.body.classList.contains('is-customer-preview');
+  const isProductVisible = (p) => Boolean(p && (canSeeHiddenProducts() || !p.hidden));
+  const EYE_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
   const IDB_NAME = 'melody_export_db_v1';
   const IDB_STORE = 'kv';
   function openIdb() {
@@ -1046,6 +1051,7 @@
 
   function getCategoryProducts() {
     return state.products.filter((p) => {
+      if (!isProductVisible(p)) return false;
       if (state.route.cat === 'new') {
         if (!p.isNew) return false;
       } else if (state.route.cat && p.category !== state.route.cat) {
@@ -1117,13 +1123,15 @@
       const imgs = getProductImages(p, selColObj);
       const cardImg = (selColObj && selColObj.image) || imgs[0] || p.image;
       return `
-        <article class="t-card" data-open-product="${esc(p.id)}">
+        <article class="t-card${p.hidden ? ' is-hidden-prod' : ''}" data-open-product="${esc(p.id)}">
           <div class="t-card__media">
             <img src="${cardImg}" alt="${esc(loc(p.title))}" />
+            ${p.hidden ? `<span class="t-card__hidden-badge" data-editor-only>Gizli</span>` : ''}
             ${imgs.length > 1 ? `<span class="t-card__count">${imgs.length}</span>` : ''}
             <div class="onpage-reorder-bar" data-editor-only data-stop-route>
               <button type="button" class="onpage-reorder-btn" data-card-move="${esc(p.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Sola taşı" title="Öne taşı">←</button>
               <button type="button" class="onpage-reorder-btn" data-card-move="${esc(p.id)}" data-move-dir="1" ${idx === items.length - 1 ? 'disabled' : ''} aria-label="Sağa taşı" title="Arkaya taşı">→</button>
+              <button type="button" class="onpage-reorder-btn onpage-hide-btn${p.hidden ? ' is-hidden' : ''}" data-card-hide="${esc(p.id)}" aria-label="${p.hidden ? 'Modeli göster' : 'Modeli gizle'}" title="${p.hidden ? 'Sitede göster' : 'Siteden gizle'}">${p.hidden ? EYE_OFF_ICON_SVG : EYE_ICON_SVG}</button>
             </div>
             <label class="onpage-photo-badge onpage-photo-badge--sm" data-editor-only data-stop-route>
               📷 Resim Ekle
@@ -1372,7 +1380,7 @@
   /* ==================== SAVED ITEMS ==================== */
 
   function renderFavoritesBody() {
-    const items = state.favorites.map((id) => state.products.find((p) => p.id === id)).filter(Boolean);
+    const items = state.favorites.map((id) => state.products.find((p) => p.id === id)).filter((p) => isProductVisible(p));
     const body = document.getElementById('favoritesBody');
     body.innerHTML = !items.length
       ? `<div style="padding:48px 0;text-align:center;color:var(--ink-muted);">${esc(t('noSaved'))}</div>`
@@ -1932,9 +1940,13 @@
             <div class="ed-input-row"><label>Model Adı (EN - boşsa TR kullanılır)</label><input type="text" id="epTitleEn" value="${esc(prod.title.en || '')}" /></div>
             <div class="ed-input-row"><label>Model Adı (RU - boşsa EN/TR kullanılır)</label><input type="text" id="epTitleRu" value="${esc(prod.title.ru || '')}" /></div>
             <div class="ed-input-row"><label>Model Kodu (SKU - isteğe bağlı)</label><input type="text" id="epSku" value="${esc(prod.sku)}" /></div>
-            <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:12px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:10px;">
               <input type="checkbox" id="epIsNew" ${prod.isNew ? 'checked' : ''} />
               <span>Yeni Gelenler'de göster</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:12px;">
+              <input type="checkbox" id="epHidden" ${prod.hidden ? 'checked' : ''} />
+              <span>Siteden gizle (silmeden geçici kapat)</span>
             </label>
             <div class="ed-input-row"><label>1 Seri Adedi</label><input type="number" id="epPack" min="1" max="24" value="${prod.packSize}" /></div>
             <div class="ed-input-row"><label>Bedenler (virgülle)</label><input type="text" id="epSizes" value="${esc((prod.sizes || []).join(', '))}" /></div>
@@ -2056,6 +2068,7 @@
           const item = {
             id: prod.id, sku: skuVal,
             category: selectedCat, isNew: document.getElementById('epIsNew').checked,
+            hidden: Boolean(document.getElementById('epHidden') && document.getElementById('epHidden').checked),
             packSize: Math.max(1, Number(document.getElementById('epPack').value) || 4),
             sizes: document.getElementById('epSizes').value.split(',').map((s) => s.trim()).filter(Boolean),
             image: colors[0].image || primaryImg,
@@ -2089,15 +2102,19 @@
       body.innerHTML = `
         <button type="button" class="t-btn" id="edAddProdBtn" style="margin-bottom:14px;">+ Yeni Ürün & Resim Ekle</button>
         ${state.products.map((p, idx) => `
-          <div class="ed-prod-row">
+          <div class="ed-prod-row${p.hidden ? ' is-hidden-prod' : ''}">
             <img src="${p.image}" alt="${esc(p.title.tr)}" />
             <div style="min-width:0;">
-              <div style="font-size:11px;color:var(--ink-muted);">${esc(p.sku)}</div>
+              <div style="font-size:11px;color:var(--ink-muted);display:flex;align-items:center;gap:5px;">
+                <span>${esc(p.sku)}</span>
+                ${p.hidden ? `<span class="ed-hidden-pill">Gizli</span>` : ''}
+              </div>
               <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.title.tr)}</div>
             </div>
             <div class="ed-prod-actions">
               <button type="button" class="ed-mini" data-ep-move="${esc(p.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Yukarı taşı" aria-label="Yukarı taşı">↑</button>
               <button type="button" class="ed-mini" data-ep-move="${esc(p.id)}" data-move-dir="1" ${idx === state.products.length - 1 ? 'disabled' : ''} title="Aşağı taşı" aria-label="Aşağı taşı">↓</button>
+              <button type="button" class="ed-mini${p.hidden ? ' ed-mini--dark' : ''}" data-ep-toggle-hide="${esc(p.id)}">${p.hidden ? 'Göster' : 'Gizle'}</button>
               <button type="button" class="ed-mini" data-ep-edit="${esc(p.id)}">Düzenle</button>
               <button type="button" class="ed-mini" data-ep-del="${esc(p.id)}">Sil</button>
             </div>
@@ -2109,6 +2126,15 @@
           refreshActiveView();
           renderEditor();
         }
+      }));
+      body.querySelectorAll('[data-ep-toggle-hide]').forEach((b) => b.addEventListener('click', () => {
+        const prod = state.products.find((x) => x.id === b.dataset.epToggleHide);
+        if (!prod) return;
+        prod.hidden = !prod.hidden;
+        saveAll();
+        refreshActiveView();
+        renderEditor();
+        showToast(prod.hidden ? 'Model gizlendi (canlı sitede görünmez).' : 'Model tekrar yayında.');
       }));
       body.querySelectorAll('[data-ep-edit]').forEach((b) => b.addEventListener('click', () => { state.editingProductId = b.dataset.epEdit; renderEditor(); }));
       body.querySelectorAll('[data-ep-del]').forEach((b) => b.addEventListener('click', () => {
@@ -2235,7 +2261,7 @@
   document.getElementById('closeSearchBtn').addEventListener('click', closeMegaMenu);
   document.getElementById('globalSearchInput').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
-    const res = q ? state.products.filter((p) => `${p.sku} ${p.title.tr} ${p.title.en} ${p.title.ru || ''}`.toLowerCase().includes(q)).slice(0, 4) : [];
+    const res = q ? state.products.filter((p) => isProductVisible(p) && `${p.sku} ${p.title.tr} ${p.title.en} ${p.title.ru || ''}`.toLowerCase().includes(q)).slice(0, 4) : [];
     document.getElementById('searchResultsGrid').innerHTML = res.map((p) => `
       <article class="t-card" data-search-go="${esc(p.id)}">
         <div class="t-card__media"><img src="${p.image}" alt="${esc(loc(p.title))}" /></div>
@@ -2417,6 +2443,23 @@
       return;
     }
 
+    const cardHideBtn = e.target.closest('[data-card-hide]');
+    if (cardHideBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const pid = cardHideBtn.dataset.cardHide;
+      const prod = state.products.find((x) => x.id === pid);
+      if (!prod) return;
+      prod.hidden = !prod.hidden;
+      saveAll();
+      renderCategoryPage();
+      if (document.getElementById('editorDrawer') && document.getElementById('editorDrawer').classList.contains('is-open')) {
+        if (!state.editingProductId) renderEditor();
+      }
+      showToast(prod.hidden ? 'Model gizlendi (canlı sitede görünmez).' : 'Model tekrar yayında.');
+      return;
+    }
+
     const moreColorsBtn = e.target.closest('[data-toggle-more-colors]');
     if (moreColorsBtn) {
       e.preventDefault();
@@ -2496,7 +2539,7 @@
     const prodMatch = h.match(/^#\/urun\/([^/?#]+)/);
     if (catMatch) {
       navigateToCategory(decodeURIComponent(catMatch[1]), '');
-    } else if (prodMatch && state.products.some((p) => p.id === decodeURIComponent(prodMatch[1]))) {
+    } else if (prodMatch && state.products.some((p) => p.id === decodeURIComponent(prodMatch[1]) && isProductVisible(p))) {
       navigateToProduct(decodeURIComponent(prodMatch[1]));
     } else if (h === '#/iletisim') {
       navigateToContact();
